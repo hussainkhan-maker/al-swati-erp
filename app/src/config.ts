@@ -3,13 +3,14 @@
 export const SUPABASE_URL = "https://keweaoogdnxietvyerhj.supabase.co";
 export const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imtld2Vhb29nZG54aWV0dnllcmhqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQwNTM5MjIsImV4cCI6MjEwOTYyOTkyMn0.KXMRTzdJVvtWSwaiRou6OQbU1AjJUtir_643diGPSBM";
 
-// Company details printed on every PDF. Replace these when the logo and details are ready.
+// Company details printed on every PDF. Replace "details" when the CR and VAT numbers are ready.
+import { LOGO_DARK } from "./lib/logo";
 export const COMPANY = {
   name: "Al-Swati Contracting",
   nameAr: "السواتي للمقاولات",
   details: "[CR no. · VAT no. · Address · Phone]",
-  // A small PNG logo as a data URI, e.g. "data:image/png;base64,iVBOR..." — leave empty for a placeholder box.
-  logoDataUri: "",
+  // A small PNG logo as a data URI.
+  logoDataUri: LOGO_DARK,
 };
 
 export const TRACK_FROM_HOUR = 6;   // live location starts 06:00 Riyadh

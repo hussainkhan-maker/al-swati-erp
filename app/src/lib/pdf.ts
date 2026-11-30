@@ -153,7 +153,7 @@ export function quotationDoc(q: any, lang: Lang, terms: any = {}): Doc {
 
 export function docHTML(doc: Doc, lang: Lang, by: string) {
   const dir = lang === "en" ? "ltr" : "rtl";
-  const logo = COMPANY.logoDataUri ? `<img src="${COMPANY.logoDataUri}" style="height:48px">` : `<div style="width:90px;height:44px;border:1px dashed #999;font-size:10px;color:#777;display:flex;align-items:center;justify-content:center">[LOGO]</div>`;
+  const logo = COMPANY.logoDataUri ? `<img src="${COMPANY.logoDataUri}" style="height:40px">` : "";
   return `<!doctype html><html dir="${dir}"><head><meta charset="utf-8"><style>
   body{font-family:-apple-system,Roboto,"Noto Sans Arabic","Noto Naskh Arabic",Arial,sans-serif;color:#111;margin:28px;font-size:12px}
   table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;border-bottom:1px solid #ddd;text-align:${dir === "rtl" ? "right" : "left"}}
@@ -161,7 +161,7 @@ export function docHTML(doc: Doc, lang: Lang, by: string) {
   .wm{position:fixed;top:40%;left:10%;font-size:60px;color:rgba(14,107,92,.06);transform:rotate(-25deg)}
   tr{page-break-inside:avoid}</style></head><body><div class="wm">${esc(COMPANY.name)}</div>
   <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0E6B5C;padding-bottom:8px;margin-bottom:12px">
-   <div><b style="font-size:16px">${esc(doc.title)}</b><div style="font-size:11px;color:#555">${esc(lang === "ar" ? COMPANY.nameAr : COMPANY.name)} · ${esc(COMPANY.details)} · ${day(Date.now())}</div></div>${logo}</div>
+   <div><b style="font-size:16px">${esc(doc.title)}</b><div style="font-size:11px;color:#555">${esc(lang === "ar" ? COMPANY.nameAr : COMPANY.name)}${COMPANY.details.startsWith("[") ? "" : " · " + esc(COMPANY.details)} · ${day(Date.now())}</div></div>${logo}</div>
   <table><thead><tr>${doc.cols.map((c, i) => `<th class="${doc.numCols.includes(i) ? "n" : ""}">${esc(c)}</th>`).join("")}</tr></thead>
   <tbody>${doc.rows.map((r) => `<tr>${r.map((v, i) => `<td class="${doc.numCols.includes(i) ? "n" : ""}" data-c="${i}">${doc.numCols.includes(i) ? money(v) : esc(v)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${doc.cols.length}">—</td></tr>`}</tbody></table>
   <table style="margin-top:12px;width:60%">${doc.sum.map((s) => `<tr><td>${esc(s[0])}</td><td class="n"><b>${esc(s[1])}</b></td></tr>`).join("")}</table>

@@ -10,7 +10,8 @@ import { subAr, subHeard, subKey, useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
 import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
-import { docHTML, makeAndShare } from "../lib/pdf";
+import { makeAndShare } from "../lib/pdf";
+import { measurePaper, paperHTML } from "../lib/paper";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
 import { Btn, Card, Field, Icon, Row, Select, Sheet, T, useColors } from "../ui";
@@ -187,9 +188,8 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     setParty(v); now.current.party = v;
   };
   const pdf = async () => {
-    const en = false; // every measurement paper is in Arabic (only the digits are Western), the owner's too
-    const doc: any = measureDoc(now.current.lines, subAr(d, now.current.party), projects.find((p: any) => p.id === now.current.pid)?.name || "", en);
-    try { await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name)); } catch (e: any) { setMsg(e.message); }
+    const paper = measurePaper(now.current.lines, subAr(d, now.current.party), projects.find((p: any) => p.id === now.current.pid)?.name || "");
+    try { await makeAndShare({ title: paper.title } as any, paperHTML(paper, profile.name)); } catch (e: any) { setMsg(e.message); }
   };
   const addTyped = () => { const t = typed.trim(); if (!t) return; setTyped(""); queue.current.push(t); pump(); };
   const removeAt = async (i: number) => { keep(); const next = lines.filter((_, j) => j !== i); setLines(next); now.current.lines = next; await save(next); };

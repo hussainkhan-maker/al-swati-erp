@@ -11,7 +11,8 @@ import { pname, subAr, subHeard, subKey, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
 import { applyEdits, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
-import { Doc, docHTML, makeAndShare } from "../lib/pdf";
+import { Doc, makeAndShare } from "../lib/pdf";
+import { materialPaper, measurePaper, paperHTML, stonePaper } from "../lib/paper";
 import { supabase } from "../lib/supabase";
 import { Btn, Card, Empty, Field, H1, Icon, Photo, Pill, Rise, Row, Screen, Segmented, Select, Sheet, T, Tile, useColors } from "../ui";
 
@@ -19,18 +20,8 @@ type Kind = "material" | "stone" | "measure" | "pay";
 const n0 = (v: any) => { const x = num(v); return Number.isFinite(x) ? x : 0; };
 /** m² of one line: stone = length cm × width cm × pieces; measure = length m × width m − deduction. */
 export const lineArea = (kind: Kind, l: any) => kind === "stone" ? r2((n0(l.l) * n0(l.w) * n0(l.qty)) / 10000) : kind === "measure" ? mArea(l) : 0;
-/** Stone sizes as the team says them: width first, then length ("30×60": 30 wide, 60 long), how many pieces, and the m². */
-const sizeOf = (l: any) => `${String(l.w ?? "")}×${String(l.l ?? "")}`;
 /** m² of each kind of stone on the sheet ("حجر ابيض مجلي": 12.6 m²), so the order and the supplier's bill can be checked per stone. */
 export const byStone = (lines: any[]) => { const m: Record<string, { m2: number; n: number }> = {}; lines.forEach((l) => { const k = String(l.stone || "").trim(); const g = (m[k] = m[k] || { m2: 0, n: 0 }); g.m2 = r2(g.m2 + lineArea("stone", l)); g.n += n0(l.qty); }); return Object.entries(m).map(([k, g]) => ({ k, ...g })); };
-function stoneDoc(lines: any[], title: string): Doc {
-  const anyPlace = lines.some((l) => String(l.place || "").trim()), anyNote = lines.some((l) => String(l.note || "").trim());
-  const cols = ["#", "الحجر", "المقاس سم (عرض×طول)", "العدد", "م²", ...(anyPlace ? ["المكان"] : []), ...(anyNote ? ["ملاحظات"] : [])];
-  const rows = lines.map((l, i) => [String(i + 1), String(l.stone || "").trim() || "-", sizeOf(l), String(l.qty), money(lineArea("stone", l)), ...(anyPlace ? [l.place || ""] : []), ...(anyNote ? [l.note || ""] : [])]);
-  const kinds = byStone(lines).filter((g) => g.k);
-  const total = r2(lines.reduce((t, l) => t + lineArea("stone", l), 0)), pieces = lines.reduce((t, l) => t + n0(l.qty), 0);
-  return { title, cols, rows, sum: [...(kinds.length > 1 ? kinds.map((g) => [`${g.k} (${g.n} حبة)`, money(g.m2)] as [string, string]) : []), ["عدد القطع", String(pieces)], ["المجموع م²", money(total)]], numCols: [] } as Doc;
-}
 const SITE_WORDS = ["عمود", "سقف", "جدار", "دیوار", "طول", "عرض", "خصم", "حدید", "سادہ", "چینل", "شانل", "زاویہ", "متر", "میٹر", "في", "ضرب"];
 /** What was measured, written the way the team says it (they do not read English): column → عمود, wall → دیوار / جدار… */
 export const elemWord = (e: any, _lang?: string) => elemName(e, false); // always the Arabic word, whoever is speaking
@@ -312,14 +303,9 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     setBusy("pdf"); setMsg("");
     try {
       const p = pname(d, f.project_id), who = String(f.party || "").trim();
-      // Every paper is in Arabic, the owner's too (only the digits are Western): it goes to shops and subcontractors as it is.
-      const en = false; const X = (e: string, a: string) => (en ? e : a);
-      const doc: Doc = kind === "material"
-        ? { title: `${X("Material order", "طلب مواد")} - ${p}${who ? " - " + who : ""}`, cols: ["#", X("Item", "الصنف"), X("Size / type", "المقاس / النوع"), X("Qty", "الكمية"), X("Unit", "الوحدة"), X("Notes", "ملاحظات")], rows: lines.map((l, i) => [String(i + 1), l.name, l.size || "", String(l.qty ?? ""), l.unit || "", l.note || ""]), sum: [[X("Items", "عدد البنود"), String(lines.length)]], numCols: [] }
-        : kind === "stone"
-          ? stoneDoc(lines, `${X("Stone sizes", "مقاسات الحجر")} - ${p}${who ? " - " + who : ""}`)
-          : (measureDoc(lines, subAr(d, who), p, en) as Doc);
-      await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name));
+      // A clean page in Arabic for everyone (only the digits are Western): title at the top, items numbered 1, 2, 3, totals at the end.
+      const paper = kind === "material" ? materialPaper(lines, who, p) : kind === "stone" ? stonePaper(lines, who, p) : measurePaper(lines, subAr(d, who), p);
+      await makeAndShare({ title: paper.title } as Doc, paperHTML(paper, profile.name));
     } catch (e: any) { setMsg(e.message); }
     setBusy("");
   };
