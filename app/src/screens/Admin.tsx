@@ -583,7 +583,7 @@ export function Projects() {
   const saveSub = async () => {
     setBusy(true); setErr("");
     try { const had = (d.subcontractors || []).find((x: any) => x.id === s.id)?.rates || {}; const rates: any = {}; const rc = num(s.rate_channel ?? had.channel ?? 0), rw = num(s.rate_wall ?? had.wall ?? 0); if (rc > 0) rates.channel = rc; if (rw > 0) rates.wall = rw;
-      const row = { name: s.name.trim(), rate: num(s.rate), unit: s.unit || "sqm", projects: s.projects || [], rates }; if (!row.name || !(row.rate >= 0)) throw new Error("Name and rate are required.");
+      const row = { name: s.name.trim(), name_ar: String(s.name_ar ?? "").trim() || null, rate: num(s.rate), unit: s.unit || "sqm", projects: s.projects || [], rates }; if (!row.name || !(row.rate >= 0)) throw new Error("Name and rate are required.");
       let id = s.id;
       if (id) await update("subcontractors", id, row); else id = (await insert("subcontractors", row)).data?.id;
       if (id && (s.phone || s.iqama || contacts.sub?.[id])) { await saveContact("sub", id, { phone: s.phone || "", iqama: s.iqama || "" }); await reload(["preferences"]); }
@@ -850,6 +850,7 @@ export function Projects() {
       <Sheet open={!!s} onClose={() => setS(null)} title={s?.id ? "Edit subcontractor" : "New subcontractor"}>
         {s && <>
           <Field required label="Name" value={s.name} onChange={(v) => setS({ ...s, name: v })} />
+          <Field label="Name in Arabic (what Abu, the supervisors and the papers show)" value={s.name_ar ?? ""} onChange={(v) => setS({ ...s, name_ar: v })} />
           <Row wrap><Field label="Phone (optional)" value={s.phone} numeric onChange={(v) => setS({ ...s, phone: v })} /><Field label="Iqama number (optional)" value={s.iqama} numeric onChange={(v) => setS({ ...s, iqama: v })} /></Row>
           <Row><Field required label="Rate (SAR)" value={s.rate} numeric onChange={(v) => setS({ ...s, rate: v })} /><Select label="Unit" value={s.unit} onChange={(v) => setS({ ...s, unit: v })} options={["sqm", "rft", "pcs"].map((u) => ({ value: u, label: u }))} /></Row>
           <T muted size={13}>If this subcontractor is paid differently for work on C-channel and work fixed on the wall, write both. A measurement marked "On C-channel" or "On the wall" then uses its own rate; anything else uses the rate above.</T>

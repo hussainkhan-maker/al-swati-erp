@@ -2,7 +2,7 @@
 import React from "react";
 import { View } from "react-native";
 import { useFlows } from "../components/Flows";
-import { active, pname, useData } from "../lib/data";
+import { active, pname, subAr, useData } from "../lib/data";
 import { day, money, r2, SAR } from "../lib/fmt";
 import { Lang } from "../lib/i18n";
 import { Btn, Card, Empty, H1, H2, Kpi, Photo, Row, Screen, Select, T, Tile } from "../ui";
@@ -63,7 +63,7 @@ export function Report() {
         return (
           <Card key={p.id}>
             <Row><T bold size={17} style={{ flex: 1 }}>{p.name}</T><T bold>{money(r2(pr.reduce((s: number, x: any) => s + Number(x.qty), 0)))} m²</T></Row>
-            {Object.entries(by).map(([k, v]) => <Btn key={k} title={`${k} · ${money(v)}`} onPress={() => flows("statement", { kind: "sub", target: k })} />)}
+            {Object.entries(by).map(([k, v]) => <Btn key={k} title={`${subAr(d, k)} · ${money(v)}`} onPress={() => flows("statement", { kind: "sub", target: k })} />)}
             <Btn kind="primary" title={t("pdf")} onPress={() => flows("statement", { kind: "project", target: p.name })} />
           </Card>);
       })}

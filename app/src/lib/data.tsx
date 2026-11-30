@@ -20,6 +20,13 @@ import { supabase } from "./supabase";
 export type Role = "admin" | "abu" | "engineer" | "supervisor";
 export type Profile = { id: string; name: string; role: Role; lang: Lang; phone?: string; active: boolean };
 
+/** A subcontractor's name as the team reads it: in Arabic when the Arabic name is written, else as it was entered. */
+export const subAr = (d: any, name: any) => { const n = String(name || "").trim(); if (!n) return ""; const k = n.toLowerCase(); const hit = [...(d?.sub_ar || []), ...(d?.subcontractors || [])].find((x: any) => String(x?.name || "").trim().toLowerCase() === k); return String(hit?.name_ar || "").trim() || n; };
+/** Whatever was said or chosen ("زرمست خان", "zar") → the subcontractor's name in the books, or "" when unknown. */
+export const subKey = (d: any, said: any) => { const n = String(said || "").trim().toLowerCase(); if (!n) return ""; const hit = [...(d?.sub_ar || []), ...(d?.subcontractors || [])].find((x: any) => [x?.name, x?.name_ar].some((v) => String(v || "").trim().toLowerCase() === n)); return hit?.name || ""; };
+/** Every name the reader may hear for a subcontractor: the book name and the Arabic one. */
+export const subHeard = (d: any, subs: string[]) => [...new Set([...subs, ...[...(d?.sub_ar || []), ...(d?.subcontractors || [])].map((x: any) => String(x?.name_ar || "").trim())])].filter(Boolean);
+
 type Q = { key: string; run: () => any };
 // The server hands out at most 1,000 rows per request, so tables are read page by page (money totals need every row).
 const Tbl = (t: string, order = "created_at", limit = 20000): Q => ({ key: t, run: async () => {
@@ -38,20 +45,20 @@ const Rpc = (key: string, fn: string): Q => ({ key, run: () => supabase.rpc(fn) 
 const READS: Record<Role, Q[]> = {
   admin: [Tbl("projects"), View("project_members"), Tbl("subcontractors"), Tbl("txns"), Tbl("progress", "created_at", 5000), Tbl("items"), Tbl("prices"), Tbl("quotes", "updated_at"), Tbl("documents"), Tbl("profiles"),
     View("project_ledger"), View("vat_by_company"), View("sub_ledger"), Tbl("audit_log", "at", 300), Tbl("locations", "at", 600),
-    Tbl("inquiries"), Tbl("suppliers"), Tbl("supplier_requests"), Tbl("agent_reports", "created_at", 5), View("preferences"), Tbl("agent_inbox", "created_at", 300), Tbl("site_sheets", "created_at", 500),
+    Tbl("inquiries"), Tbl("suppliers"), Tbl("supplier_requests"), Tbl("agent_reports", "created_at", 5), View("preferences"), Tbl("agent_inbox", "created_at", 300), Tbl("site_sheets", "created_at", 500), Rpc("sub_ar", "sub_names_ar"),
     Tbl("rfis", "updated_at"), Tbl("blog_posts", "updated_at"), Tbl("outreach_contacts"), Tbl("email_outbox", "created_at", 200), Tbl("company_invoices", "issued_on")],
   abu: [Tbl("projects"), Tbl("subcontractors"), Tbl("txns"), Tbl("progress", "created_at", 5000), Tbl("items"), Tbl("prices"), Tbl("quotes", "updated_at"), View("project_ledger"), View("vat_by_company"), View("sub_ledger"),
-    Tbl("suppliers"), Tbl("supplier_requests"), View("preferences"), Tbl("company_invoices", "issued_on"), Tbl("site_sheets", "created_at", 500), Tbl("agent_inbox", "created_at", 50)],
+    Tbl("suppliers"), Tbl("supplier_requests"), View("preferences"), Tbl("company_invoices", "issued_on"), Tbl("site_sheets", "created_at", 500), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
   // Engineers: project names, m² progress and drawings only (no rates, prices, quotations or staff phone numbers).
-  engineer: [Rpc("projects", "eng_projects"), Rpc("progress", "eng_progress"), Tbl("documents"), Rpc("sub_names", "sub_names")],
+  engineer: [Rpc("projects", "eng_projects"), Rpc("progress", "eng_progress"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("sub_ar", "sub_names_ar")],
   // Supervisors: project name and company only (no service fee, client or prices).
-  supervisor: [Rpc("projects", "sup_projects"), Tbl("txns"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("progress", "sup_progress"), View("preferences"), Tbl("site_sheets", "created_at", 300), Tbl("agent_inbox", "created_at", 50)],
+  supervisor: [Rpc("projects", "sup_projects"), Tbl("txns"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("progress", "sup_progress"), View("preferences"), Tbl("site_sheets", "created_at", 300), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
 };
 // which base-table change refreshes which keys
 const DERIVED: Record<string, string[]> = {
   txns: ["txns", "project_ledger", "vat_by_company", "sub_ledger"],
   progress: ["progress", "project_ledger", "sub_ledger"],
-  subcontractors: ["subcontractors", "sub_ledger", "sub_names", "progress"],
+  subcontractors: ["subcontractors", "sub_ledger", "sub_names", "sub_ar", "progress"],
   projects: ["projects", "project_ledger"],
   project_members: ["project_members", "projects", "progress"],
 };
@@ -101,7 +108,7 @@ export function DataProvider({ profile, children }: { profile: Profile; children
     AsyncStorage.getItem(SNAP + profile.id).then((js) => { if (js) { try { const snap = JSON.parse(js); setD((prev) => ({ ...snap, ...prev })); } catch { /* ignore a broken copy */ } } }).catch(() => {});
     const auth = supabase.auth.onAuthStateChange((e) => { if (e === "SIGNED_OUT") AsyncStorage.removeItem(SNAP + profile.id).catch(() => {}); });
     reload();
-    const tables = [...new Set(reads.map((q) => (q.key === "sub_names" ? "subcontractors" : q.key)))].filter((k) => !["project_ledger", "vat_by_company", "sub_ledger", "audit_log", "locations", "profiles"].includes(k));
+    const tables = [...new Set(reads.map((q) => (q.key === "sub_names" || q.key === "sub_ar" ? "subcontractors" : q.key)))].filter((k) => !["project_ledger", "vat_by_company", "sub_ledger", "audit_log", "locations", "profiles"].includes(k));
     const ch = supabase.channel("db-" + profile.id);
     tables.forEach((t) => ch.on("postgres_changes" as any, { event: "*", schema: "public", table: t }, () => {
       (DERIVED[t] ?? [t]).forEach((k) => dirty.current.add(k));

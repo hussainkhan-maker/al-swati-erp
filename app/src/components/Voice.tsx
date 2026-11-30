@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
+import { pointFix } from "../lib/measure";
 import { hush, isSpeaking, stopListening } from "../lib/talk";
 import { Field, Icon, T, useColors } from "../ui";
 
@@ -22,7 +23,7 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
     // so the box never starts again from the beginning while the person is still talking. (Some phones instead repeat
     // everything said so far in each piece: then the part already kept is not written twice.)
     if (kept.current && tr.trim().startsWith(kept.current.trim())) tr = tr.trim().slice(kept.current.trim().length).trim();
-    if (tr) onChange((base.current + tr).trim());
+    if (tr) onChange(pointFix((base.current + tr).trim())); // "3 ishariya 20" is written 3.20
     if (tr) heard.current = true;
     if (e.isFinal && !held.current) finish();
     if (tr && e.isFinal) { base.current = (base.current + tr).trim() + " "; kept.current = (kept.current + " " + tr).trim(); }

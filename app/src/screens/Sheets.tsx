@@ -7,10 +7,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useFlows } from "../components/Flows";
 import { Voice } from "../components/Voice";
-import { pname, useData } from "../lib/data";
+import { pname, subAr, subHeard, subKey, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
-import { looksLikeMeasure, mArea, mGross, mIsDed, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
+import { elemName, looksLikeMeasure, mArea, mGross, mIsDed, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { Doc, docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { Btn, Card, Empty, Field, H1, Icon, Photo, Pill, Rise, Row, Screen, Segmented, Select, Sheet, T, Tile, useColors } from "../ui";
@@ -21,8 +21,7 @@ const n0 = (v: any) => { const x = num(v); return Number.isFinite(x) ? x : 0; };
 export const lineArea = (kind: Kind, l: any) => kind === "stone" ? r2((n0(l.l) * n0(l.w) * n0(l.qty)) / 10000) : kind === "measure" ? mArea(l) : 0;
 const SITE_WORDS = ["عمود", "سقف", "جدار", "دیوار", "طول", "عرض", "خصم", "حدید", "سادہ", "چینل", "شانل", "زاویہ", "متر", "میٹر", "في", "ضرب"];
 /** What was measured, written the way the team says it (they do not read English): column → عمود, wall → دیوار / جدار… */
-const ELEM: [RegExp, string, string][] = [[/seedh|straight|مستقيم|سیدھ/i, "جدار مستقيم", "سیدھی دیوار"], [/amood|amoot|amud|amod|column|pillar|عمود|اموت|امود|ستون/i, "عمود", "عمود"], [/saqaf|saqf|sakaf|ceiling|soffit|سقف|صقف|چھت/i, "سقف", "سقف"], [/beam|kamra|كمرة|بیم/i, "كمرة", "بیم"], [/deewar|diwar|dewar|wall|jidar|جدار|دیوار/i, "جدار", "دیوار"], [/darwaza|door|باب|دروازہ/i, "باب", "دروازہ"], [/khirki|window|شباك|نافذة|کھڑکی/i, "شباك", "کھڑکی"], [/zeena|stair|درج|سیڑھ/i, "درج", "سیڑھی"]];
-export const elemWord = (e: any, lang: string) => { const t = String(e || "").trim(); if (!t || lang === "en") return t; const hit = ELEM.find(([re]) => re.test(t)); return hit ? (lang === "ar" ? hit[1] : hit[2]) : t; };
+export const elemWord = (e: any, _lang?: string) => elemName(e, false); // always the Arabic word, whoever is speaking
 const blank = (kind: Kind) => kind === "material" ? { name: "", size: "", qty: "", unit: "حبة", note: "" } : kind === "stone" ? { place: "", l: "", w: "", qty: "", note: "" } : { place: "", element: "", qty: "", l: "", w: "", deduct: "", system: "", photo: "" };
 const filled = (kind: Kind, l: any) => kind === "material" ? String(l.name || "").trim() : kind === "measure" ? mValid(l) : n0(l.l) > 0 && n0(l.w) > 0;
 
@@ -146,7 +145,7 @@ export default function Sheets() {
             <Row>
               <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}><Icon name={KIND[x.kind as Kind][2]} size={20} color={c.accent} /></View>
               <View style={{ flex: 1 }}>
-                <T bold>{KIND[x.kind as Kind][0]}{x.party ? " · " + x.party : ""}</T>
+                <T bold>{KIND[x.kind as Kind][0]}{x.party ? " · " + (x.kind === "measure" ? subAr(d, x.party) : x.party) : ""}</T>
                 <T size={13} muted>{pname(d, x.project_id)} · {day(x.created_at)} · {x.kind === "pay" ? `${money(x.amount)} SAR` : `${(x.lines || []).length} ${L("lines", "بنود", "لائن")}${x.kind !== "material" ? ` · ${money(x.total)} m²` : ""}${x.kind === "stone" && Number(x.amount) > 0 ? ` · ${money(x.amount)} SAR` : ""}`}</T>
               </View>
               <Pill kind={x.kind === "measure" && x.status === "final" ? "warn" : (ST[x.status] || ST.draft)[1]} text={x.kind === "measure" && x.status === "final" ? L("Waiting for approval", "بانتظار الاعتماد", "منظوری کا انتظار") : (ST[x.status] || ST.draft)[0]} />
@@ -193,7 +192,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const take = (data: any, heard: string) => {
     const got = (data.lines || []).map((l: any) => ({ ...blank(kind), ...l, ...(kind === "measure" ? { element: elemWord(l.element, lang) } : {}) }));
     if (!got.length) throw new Error(data.ask || L("Nothing understood. Say it again, one item at a time.", "لم أفهم. قلها مرة أخرى، بندًا بندًا.", "سمجھ نہیں آیا۔ دوبارہ بولیں، ایک ایک چیز۔"));
-    setF((x: any) => ({ ...x, party: x.party || data.party || "", heard: [x.heard, heard].filter(Boolean).join(" | "), lines: [...x.lines.filter((l: any) => filled(kind, l)), ...got] }));
+    setF((x: any) => ({ ...x, party: x.party || (kind === "measure" ? subKey(d, data.party) : "") || data.party || "", heard: [x.heard, heard].filter(Boolean).join(" | "), lines: [...x.lines.filter((l: any) => filled(kind, l)), ...got] }));
     const sum = r2(got.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
     const off = kind === "measure" ? r2(got.filter(mIsDed).reduce((t: number, l: any) => t + mGross(l), 0)) : 0, work = r2(sum + off);
     const parts = [
@@ -213,7 +212,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       const said = voiceFix(text, kind === "measure");
       const quick = kind === "measure" ? quickLine(said) : null;
       if (quick) { take({ party: "", lines: [quick] }, text); setText(""); setBusy(""); return; }
-      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang, names: subs.slice(0, 60) } });
+      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80) } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       take(data, text); setText("");
     } catch (e: any) { setMsg(e.message); }
@@ -282,7 +281,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
         ? { title: `${X("Material order", "طلب مواد")} - ${p}${who ? " - " + who : ""}`, cols: ["#", X("Item", "الصنف"), X("Size / type", "المقاس / النوع"), X("Qty", "الكمية"), X("Unit", "الوحدة"), X("Notes", "ملاحظات")], rows: lines.map((l, i) => [String(i + 1), l.name, l.size || "", String(l.qty ?? ""), l.unit || "", l.note || ""]), sum: [[X("Items", "عدد البنود"), String(lines.length)]], numCols: [] }
         : kind === "stone"
           ? { title: `${X("Stone sizes", "مقاسات الحجر")} - ${p}${who ? " - " + who : ""}`, cols: ["#", X("Place", "المكان"), X("Length cm", "الطول سم"), X("Width cm", "العرض سم"), X("Pieces", "العدد"), X("Notes", "ملاحظات"), X("m²", "م²")], rows: lines.map((l, i) => [String(i + 1), l.place || "", String(l.l), String(l.w), String(l.qty), l.note || "", lineArea(kind, l)]), sum: [[X("Pieces", "عدد القطع"), String(pieces)], [X("Total m²", "المجموع م²"), money(total)]], numCols: [6] }
-          : (measureDoc(lines, who, p, en) as Doc);
+          : (measureDoc(lines, subAr(d, who), p, en) as Doc);
       await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name));
     } catch (e: any) { setMsg(e.message); }
     setBusy("");
@@ -303,8 +302,8 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
         <Row wrap>
           {locked ? <View style={{ flex: 1 }}><T size={12} muted>{L("Project", "المشروع", "پراجیکٹ")}</T><T bold>{pname(d, f.project_id)}</T></View>
             : <Select label={L("Project", "المشروع", "پراجیکٹ")} value={f.project_id} onChange={(v) => setF((x: any) => ({ ...x, project_id: v }))} options={(d.projects || []).filter((p: any) => p.status !== "closed").map((p: any) => ({ value: p.id, label: p.name }))} />}
-          {locked ? <View style={{ flex: 1 }}><T size={12} muted>{kind === "measure" ? L("Subcontractor", "المقاول", "ٹھیکیدار") : L("Supplier", "المورد", "سپلائر")}</T><T bold>{f.party || "—"}</T></View>
-            : kind === "measure" && subs.length ? <Select label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={f.party} onChange={(v) => setF((x: any) => ({ ...x, party: v }))} options={[{ value: "", label: "—" }, ...subs.map((s) => ({ value: s, label: s }))]} />
+          {locked ? <View style={{ flex: 1 }}><T size={12} muted>{kind === "measure" ? L("Subcontractor", "المقاول", "ٹھیکیدار") : L("Supplier", "المورد", "سپلائر")}</T><T bold>{(kind === "measure" ? subAr(d, f.party) : f.party) || "—"}</T></View>
+            : kind === "measure" && subs.length ? <Select label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={f.party} onChange={(v) => setF((x: any) => ({ ...x, party: v }))} options={[{ value: "", label: "—" }, ...subs.map((s) => ({ value: s, label: subAr(d, s) }))]} />
               : <Field label={kind === "measure" ? L("Subcontractor", "المقاول", "ٹھیکیدار") : L("Supplier (if known)", "المورد (إن وجد)", "سپلائر (اگر معلوم ہو)")} value={f.party} onChange={(v) => setF((x: any) => ({ ...x, party: v }))} />}
           {kind === "stone" && ["draft", "final"].includes(f.status) ? <Field label={L("Supplier's rate, SAR per m²", "سعر المورد، ريال للمتر", "سپلائر کا ریٹ، ریال فی میٹر")} numeric value={f.rate ?? ""} onChange={(v) => setF((x: any) => ({ ...x, rate: v }))} style={{ maxWidth: 220 }} /> : null}
         </Row>

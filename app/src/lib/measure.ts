@@ -17,7 +17,23 @@ export const mGross = size;
 export const mArea = (l: any) => (mIsDed(l) ? -size(l) : r2(Math.max(0, size(l) - n0(l?.deduct))));
 export const mValid = (l: any) => sized(l) || n0(l?.m2) > 0;
 
-const NAMES: [RegExp, string, string][] = [[/seedh|straight|مستقيم|سیدھ/i, "جدار مستقيم", "Straight wall"], [/amood|amoot|amud|amod|column|pillar|عمود|اموت|امود|ستون|अमूद|अमूत|आमूद/i, "عمود", "Column"], [/saqaf|saqf|sakaf|sagaf|ceiling|soffit|سقف|صقف|چھت/i, "سقف", "Ceiling"], [/beam|kamra|camera|كمرة|کمرہ|کیمرہ|بیم|कैमरा/i, "كمرة", "Beam"], [/deewar|diwar|dewar|wall|jidar|جدار|دیوار|जेदार|जिदार|दीवार/i, "جدار", "Wall"], [/darwaza|door|باب|دروازہ/i, "باب", "Door"], [/khirki|window|شباك|شبابيك|شبابیک|نافذة|کھڑکی|खिड़की/i, "شباك", "Window"], [/zeena|stair|درج|سیڑھ/i, "درج", "Stairs"]];
+/** Every name the team uses for a measured item (Arabic, Urdu, Hindi script, Roman, English) and the one Arabic word
+ *  it is always written as, for the owner, Abu and the supervisors alike. Order matters: the longer name is tried first
+ *  ("straight wall" before "wall", "window / شبابيك" before "door / باب"). */
+export const ITEMS: [string, string, string][] = [
+  ["honey\\s*comb|هني\\s*كومب|هنی\\s*کومب|ہنی\\s*کومب|ھنی\\s*کومب|हनी\\s*कॉम्ब|हनी\\s*कोम्ब", "هني كومب", "Honeycomb"],
+  ["seedhi?\\s*deewar|straight\\s*wall|جدار\\s*مستقيم|جدار\\s*مستقیم|سیدھی\\s*دیوار|सीधी\\s*दीवार", "جدار مستقيم", "Straight wall"],
+  ["s[ck]?off?it|sofet|سوفيت|سوفیت|سوفت|سوفٹ|سافٹ|سکوفٹ|सॉफिट|सोफिट|सोफ़िट", "سوفيت", "Soffit"],
+  ["amood|amoot|amud|amod|column|pill?ar|piller|عمود|اموت|امود|ستون|پلر|پلّر|پِلر|کالم|अमूद|अमूत|आमूद|पिलर|पिल्लर", "عمود", "Column"],
+  ["saqaf|saqf|sakaf|sagaf|ceiling|سقف|صقف|چھت|सकफ|सगफ|छत", "سقف", "Ceiling"],
+  ["beam|kamra|camera|كمرة|کمرہ|کیمرہ|بیم|कैमरा|बीम", "كمرة", "Beam"],
+  ["deewar|diwar|dewar|wall|jidar|جدار|دیوار|जेदार|जिदार|दीवार", "جدار", "Wall"],
+  ["khirki|window|شبابيك|شبابیک|شباك|نافذة|کھڑکی|खिड़की|खिडकी", "شباك", "Window"],
+  ["darwaza|darwaze|door|باب|دروازہ|دروازے|दरवाजा|दरवाज़ा", "باب", "Door"],
+  ["zeena|stairs?|درج|سیڑھی|सीढ़ी", "درج", "Stairs"],
+  ["decor|ديكور|دیکور|ڈیکور|डेकोर|डेकॉर", "ديكور", "Decor"],
+];
+const NAMES: [RegExp, string, string][] = ITEMS.map(([p, a, e]) => [new RegExp(p, "i"), a, e]);
 export const elemName = (e: any, en: boolean) => { const t = String(e || "").trim(); const hit = NAMES.find(([re]) => re.test(t)); return hit ? (en ? hit[2] : hit[1]) : t; };
 
 /** The paper: every entry on its own row with its working, grouped under "on the wall" and "on C-channel", a subtotal
@@ -30,7 +46,7 @@ export function measureDoc(all: any[], who: string, project: string, en: boolean
   const cols = ["#", X("Item", "البند"), ...(anyQty ? [X("Count", "العدد")] : []), X("Length m", "الطول م"), X("Width m", "العرض م"), anyQty ? X("Count × length × width", "العدد × الطول × العرض") : X("Length × width", "الطول × العرض"), ...(anyDed ? [X("Deduction m²", "الخصم م²"), X("Area m²", "المساحة م²")] : [])];
   const blank = (first: string, last: string) => { const r = cols.map(() => ""); r[1] = first; r[cols.length - 1] = last; return r; };
   const rows: string[][] = []; let n = 0;
-  const name = (l: any) => [elemName(l.element, en), String(l.place || "").trim()].filter(Boolean).join(" - ");
+  const name = (l: any) => [elemName(l.element, false), String(l.place || "").trim()].filter(Boolean).join(" - ");
   const put = (ls: any[]) => ls.forEach((l) => rows.push([String(++n), name(l) || "-", ...(anyQty ? [String(mQty(l))] : []), sized(l) ? String(l.l) : "", sized(l) ? String(l.w) : "", money(mGross(l)), ...(anyDed ? [n0(l.deduct) ? money(n0(l.deduct)) : "", money(mArea(l))] : [])]));
   const groups = ["wall", "channel", ""].map((k) => ({ k, ls: lines.filter((l) => (l.system || "") === k) })).filter((g) => g.ls.length);
   const sub = (ls: any[]) => r2(ls.reduce((t, l) => t + mArea(l), 0));
@@ -54,7 +70,7 @@ export function measureDoc(all: any[], who: string, project: string, en: boolean
 // A plain entry ("عمود 3.20 0.60", "خصم باب 2 1", "5 عمود 4 ضرب 2", "حديد جدار 6 3") is read on the phone itself, at once,
 // with no waiting for the server. It only answers when every word is one it knows and the numbers can mean one thing;
 // anything else (a name, a place, an unclear sentence) returns null and goes to the full reader.
-const Q_ELEM: [RegExp, string][] = [[/seedhi?\s*deewar|straight\s*wall|جدار\s*مستقيم|جدار\s*مستقیم|سیدھی\s*دیوار/gi, "جدار مستقيم"], [/amood|amoot|amud|amod|column|pillar|عمود|اموت|امود|ستون|अमूद|अमूत|आमूद/gi, "عمود"], [/saqaf|saqf|sakaf|sagaf|ceiling|soffit|سقف|صقف|چھت|सकफ|छत/gi, "سقف"], [/beam|kamra|camera|كمرة|کمرہ|کیمرہ|بیم|कैमरा/gi, "كمرة"], [/deewar|diwar|dewar|wall|jidar|جدار|دیوار|जेदार|जिदार|दीवार/gi, "جدار"], [/khirki|window|شبابيك|شبابیک|شباك|نافذة|کھڑکی|खिड़की/gi, "شباك"], [/darwaza|darwaze|door|باب|دروازہ|دروازے|दरवाजा|दरवाज़ा/gi, "باب"], [/zeena|stairs?|درج|سیڑھی/gi, "درج"], [/decor|ديكور|دیکور|ڈیکور|डेकोर/gi, "ديكور"]];
+const Q_ELEM: [RegExp, string][] = ITEMS.map(([p, a]) => [new RegExp(p, "gi"), a]);
 const Q_DED = /khasam|خصم|खसम/gi;
 const Q_CHANNEL = /hadeed|hadid|channel|chanel|shanal|حديد|حدید|شانل|شینل|چینل|قناة|हदीद|चैनल/gi;
 const Q_WALL = /\bsada\b|\bsaada\b|سادة|ساده|سادہ|सादा/gi;
@@ -87,8 +103,10 @@ export function quickLine(raw: string): any | null {
 
 /** What the microphone gets wrong on a measuring note is put right before it is read:
  *  "qisam / قسم" is always "khasam / خصم" (deduction) here, and "3 ishariya 20" is 3.20. */
+/** "3 ishariya 20" (how Abu and the supervisors say a point) is written 3.20, in every voice box of the app. */
+export const pointFix = (text: string) => String(text || "").replace(/(\d+)\s*(?:ishariy[ae]|isharia|ashariya|asharia|اشاریہ|اشاریے|اشاریا|اعشاریہ|عشاریہ|اشارية|فاصلة|فاصله|point|پوائنٹ|इशारिया|इशारिये|इशारिए|अशारिया|पॉइंट)\s*(\d+)/gi, "$1.$2");
 export function voiceFix(text: string, khasam = true): string {
-  let t = String(text || "").replace(/(\d+)\s*(?:ishariya|ishariye|isharia|ashariya|asharia|اشاریہ|اشاریے|اعشاریہ|عشاریہ|اشاریا|فاصلة|فاصله|point|پوائنٹ|इशारिया|इशारिये|अशारिया|पॉइंट)\s*(\d+)/gi, "$1.$2");
+  let t = pointFix(text);
   if (!khasam) return t; // outside a measurement "qisam" may mean "type", so it is left as said
   t = t.replace(/قسم|کسم|كسم|خسم|قصم|حسم|کسام|خصام|قسام|खसम|कसम|क़िस्म|किस्म|क़सम/g, "خصم");
   return t.replace(/\b(qisam|kisam|qasam|kasam|qism|khasm|hasam|kasm|kassam|qasim)\b/gi, "khasam");

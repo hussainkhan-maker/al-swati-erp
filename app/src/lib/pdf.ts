@@ -4,7 +4,7 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { COMPANY } from "../config";
 import { Check } from "./checks";
-import { active, pname } from "./data";
+import { active, pname, subAr, subKey } from "./data";
 import { ARABIC_DIGITS, day, money, norm, num, r2, stamp } from "./fmt";
 import { Lang } from "./i18n";
 import { invoicesOf, waitText } from "./invoices";
@@ -40,12 +40,13 @@ export function buildStatement(d: Record<string, any[]>, role: string, lang: Lan
           sum: [[H("VAT", "الضريبة", "VAT"), money(r2(rows.reduce((s2, rr) => s2 + (rr[5] as number), 0)))], [H("Total", "الإجمالي", "کل"), money(tot)]], check: { col: 6, total: tot } };
   }
   if (kind === "sub") {
-    const name = (d.sub_names || (d.subcontractors || []).map((s: any) => s.name)).find((s: string) => norm(s).includes(norm(target)) || norm(target).includes(norm(s))) || target;
+    const name = subKey(d, target) || (d.sub_names || (d.subcontractors || []).map((s: any) => s.name)).find((s: string) => norm(s).includes(norm(target)) || norm(target).includes(norm(s))) || target;
+    const shown = H(name, subAr(d, name), subAr(d, name)); // Arabic and Urdu papers show the Arabic name
     const pr = prog.filter((p) => norm(p.sub_name) === norm(name));
     if (role === "supervisor") {
       const rows = pr.map((p) => [day(p.created_at), pname(d, p.project_id), p.work || "", Number(p.qty)]);
       const tot = r2(rows.reduce((s, r) => s + (r[3] as number), 0));
-      return { title: H("Subcontractor work", "عمل المقاول", "سب کنٹریکٹر کا کام") + " · " + name, cols: [H("Date", "التاريخ", "تاریخ"), H("Project", "المشروع", "پروجیکٹ"), H("Work", "العمل", "کام"), H("Qty", "الكمية", "مقدار")], rows, sum: [[H("Total work", "مجموع العمل", "کل کام"), money(tot)]], numCols: [3], check: { col: 3, total: tot } };
+      return { title: H("Subcontractor work", "عمل المقاول", "سب کنٹریکٹر کا کام") + " · " + shown, cols: [H("Date", "التاريخ", "تاریخ"), H("Project", "المشروع", "پروجیکٹ"), H("Work", "العمل", "کام"), H("Qty", "الكمية", "مقدار")], rows, sum: [[H("Total work", "مجموع العمل", "کل کام"), money(tot)]], numCols: [3], check: { col: 3, total: tot } };
     }
     const pays = txns.filter((x) => x.type === "subpay" && norm(x.sub_name) === norm(name));
     // Work lines (m² × rate) and payment lines (date, how paid, note) in date order.
@@ -54,7 +55,7 @@ export function buildStatement(d: Record<string, any[]>, role: string, lang: Lan
       ...pays.map((x) => [dd(x), pname(d, x.project_id), H("Payment", "دفعة", "ادائیگی") + [x.method, x.description].filter(Boolean).map((v) => " · " + v).join(""), 0, 0, 0, Number(x.amount) || 0]),
     ].sort((a, b) => (a[0] < b[0] ? -1 : 1));
     const work = r2(rows.reduce((s, r) => s + (r[5] as number), 0)), paid = r2(rows.reduce((s, r) => s + (r[6] as number), 0)), qty = r2(rows.reduce((s, r) => s + (r[3] as number), 0));
-    return { title: H("Subcontractor statement", "كشف حساب مقاول باطن", "سب کنٹریکٹر کا حساب") + " · " + name + pTitle,
+    return { title: H("Subcontractor statement", "كشف حساب مقاول باطن", "سب کنٹریکٹر کا حساب") + " · " + shown + pTitle,
       cols: [H("Date", "التاريخ", "تاریخ"), H("Project", "المشروع", "پروجیکٹ"), H("Work / payment", "العمل / الدفعة", "کام / ادائیگی"), "m²", H("Rate", "السعر", "ریٹ"), H("Earned", "المستحق", "کمائی"), H("Paid", "مدفوع", "ادا")], rows, numCols: [3, 4, 5, 6],
       sum: [[H("Total m²", "مجموع المتر", "کل m²"), money(qty)], [H("Earned", "المستحق", "کمائی"), money(work)], [H("Paid", "مدفوع", "ادا"), money(paid)], [H("Balance", "المتبقي", "باقی"), money(r2(work - paid))]], check: { col: 5, total: work } };
   }

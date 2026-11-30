@@ -4,7 +4,7 @@ import React from "react";
 import { View } from "react-native";
 import { say } from "../lib/talk";
 import { useFlows } from "../components/Flows";
-import { active, pname, useData } from "../lib/data";
+import { active, pname, subAr, useData } from "../lib/data";
 import { day, money, SAR } from "../lib/fmt";
 import { Lang } from "../lib/i18n";
 import { Btn, Card, Empty, H1, H2, Icon, Kpi, Photo, Pill, Row, Screen, T, Tile, useColors } from "../ui";
@@ -95,7 +95,7 @@ export function Money() {
             <View style={{ flex: 1, gap: 2 }}>
               <Row wrap><Pill kind={x.type === "income" ? "good" : x.type === "loan" ? "acc" : "plain"} text={TYPE[x.type]} />{x.status === "cancelled" && <Pill kind="bad" text={W("ملغى", "منسوخ", "Cancelled")} />}</Row>
               <T bold>{(x.split || []).length > 1 ? x.split.map((s: any) => `${pname(d, s.project_id)} ${s.pct}%`).join(" · ") : pname(d, x.project_id)}</T>
-              <T muted size={13}>{[x.supplier, x.description, x.sub_name, x.vat_company && `VAT → ${x.vat_company}`].filter(Boolean).join(" · ")} · {day(x.created_at)}</T>
+              <T muted size={13}>{[x.supplier, x.description, subAr(d, x.sub_name), x.vat_company && `VAT → ${x.vat_company}`].filter(Boolean).join(" · ")} · {day(x.created_at)}</T>
               {x.type === "income" && <T size={13} muted>VAT {money(x.vat)} · {W("رسوم", "فیس", "fee")} {money(x.fee)} → {W("الصافي", "ہاتھ میں", "in hand")} {money(x.net)}</T>}
             </View>
             <T bold>{money(x.gross ?? x.total ?? x.amount)}</T>

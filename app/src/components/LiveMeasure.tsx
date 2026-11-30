@@ -6,10 +6,10 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "expo-spe
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { useData } from "../lib/data";
+import { subAr, subHeard, subKey, useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
-import { mArea, mGross, mIsDed, mQty, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
+import { elemName, mArea, mGross, mIsDed, mQty, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
@@ -18,8 +18,7 @@ import { Btn, Card, Field, Icon, Row, Select, Sheet, T, useColors } from "../ui"
 const n0 = (v: any) => { const x = num(v); return Number.isFinite(x) ? x : 0; };
 const area = mArea;
 const WORDS = ["خصم", "خصم دروازہ", "خصم کھڑکی", "خصم باب", "خصم شباك", "عمود", "سقف", "جدار", "دیوار", "طول", "عرض", "حدید", "سادہ", "چینل", "شانل", "ضرب", "في", "میٹر", "غلط", "بس"];
-const ELEM: [RegExp, string, string][] = [[/seedh|straight|مستقيم|سیدھ/i, "جدار مستقيم", "سیدھی دیوار"], [/amood|amoot|amud|amod|column|pillar|عمود|اموت|امود|ستون|अमूद|अमूत|आमूद/i, "عمود", "عمود"], [/saqaf|saqf|sakaf|ceiling|soffit|سقف|صقف|چھت/i, "سقف", "سقف"], [/beam|kamra|camera|كمرة|کمرہ|کیمرہ|بیم|कैमरा/i, "كمرة", "بیم"], [/deewar|diwar|dewar|wall|jidar|جدار|دیوار|जेदार|जिदार|दीवार/i, "جدار", "دیوار"], [/darwaza|door|باب|دروازہ/i, "باب", "دروازہ"], [/khirki|window|شباك|شبابيك|شبابیک|نافذة|کھڑکی|खिड़की/i, "شباك", "کھڑکی"], [/zeena|stair|درج|سیڑھ/i, "درج", "سیڑھی"]];
-const elemWord = (e: any, lang: string) => { const t = String(e || "").trim(); if (!t || lang === "en") return t; const hit = ELEM.find(([re]) => re.test(t)); return hit ? (lang === "ar" ? hit[1] : hit[2]) : t; };
+const elemWord = (e: any, _lang?: string) => elemName(e, false); // always the Arabic word, whoever is speaking
 const UNDO = /(गलत|ग़लत|غلط|ghalat|galat|مٹا|mita|ہٹا|hata|wrong|delete|undo|احذف|امسح|خطأ|کاٹ)/i;
 const STOP = /^\s*(बस|bas|بس|khatam|ختم|ho gaya|ہو گیا|خلاص|خلص|finish|done|stop|رک جا|ruk)/i;
 
@@ -79,13 +78,13 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     let r: any;
     if (quick) r = { party: "", lines: [quick] };
     else {
-      const { data, error } = await supabase.functions.invoke("site", { body: { kind: "measure", text: fixed, lang, names: subs.slice(0, 60) } });
+      const { data, error } = await supabase.functions.invoke("site", { body: { kind: "measure", text: fixed, lang, names: subHeard(d, subs).slice(0, 80) } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       r = data as any;
     }
-    const said = r.party ? subs.find((x) => x.toLowerCase() === String(r.party).toLowerCase()) : "";
+    const said = r.party ? subKey(d, r.party) || subs.find((x) => x.toLowerCase() === String(r.party).toLowerCase()) : "";
     if (said && now.current.party && said !== now.current.party) switchParty(said);
-    if (r.party && !now.current.party) { const hit = subs.find((s) => s.toLowerCase() === String(r.party).toLowerCase()) || String(r.party); setParty(hit); now.current.party = hit; }
+    if (r.party && !now.current.party) { const hit = said || String(r.party); setParty(hit); now.current.party = hit; }
     const got = (r.lines || []).map((l: any) => { if (l.system) sys.current = l.system; return { ...(l.ded ? { ded: true } : {}), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), place: l.place || "", element: elemWord(l.element, "ar"), qty: n0(l.qty) > 1 ? n0(l.qty) : 1, l: l.l, w: l.w, deduct: n0(l.deduct) || 0, system: l.system || sys.current || "", photo: "", heard: text }; }).filter(mValid);
     if (!got.length) { tell(/\d/.test(text) ? L("I heard one size only. Say it with a word between: 3 zarb 3, or tool 3 ardh 3.", "سمعت مقاسًا واحدًا فقط. قلها هكذا: 3 ضرب 3، أو طول 3 عرض 3.", "صرف ایک ناپ سنا۔ ایسے بولیں: 3 ضرب 3، یا طول 3 عرض 3۔") : L(`Ready${now.current.party ? ", " + now.current.party : ""}. Say each place.`, `جاهز${now.current.party ? "، " + now.current.party : ""}. قل كل مكان.`, `تیار${now.current.party ? "، " + now.current.party : ""}۔ ہر جگہ بولتے جائیں۔`)); return; }
     const next = [...now.current.lines, ...got]; setLines(next); now.current.lines = next;
@@ -163,7 +162,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
   };
   const pdf = async () => {
     const en = role === "admin";
-    const doc: any = measureDoc(now.current.lines, now.current.party, projects.find((p: any) => p.id === now.current.pid)?.name || "", en);
+    const doc: any = measureDoc(now.current.lines, subAr(d, now.current.party), projects.find((p: any) => p.id === now.current.pid)?.name || "", en);
     try { await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name)); } catch (e: any) { setMsg(e.message); }
   };
   const addTyped = () => { const t = typed.trim(); if (!t) return; setTyped(""); queue.current.push(t); pump(); };
@@ -183,7 +182,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
       <View style={{ gap: 12 }}>
         <Row wrap>
           <Select label={L("Project", "المشروع", "پراجیکٹ")} value={pid} onChange={(v: string) => setPid(v)} options={[{ value: "", label: "—" }, ...projects.map((p: any) => ({ value: p.id, label: p.name }))]} />
-          {subs.length ? <Select label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={party} onChange={switchParty} options={[{ value: "", label: "—" }, ...[...new Set([...subs, ...(party ? [party] : [])])].map((s) => ({ value: s, label: s }))]} />
+          {subs.length ? <Select label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={party} onChange={switchParty} options={[{ value: "", label: "—" }, ...[...new Set([...subs, ...(party ? [party] : [])])].map((s) => ({ value: s, label: subAr(d, s) }))]} />
             : <Field label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={party} onChange={(v: string) => { setParty(v); now.current.party = v; }} />}
         </Row>
         {!sent ? <Row style={{ alignItems: "center", gap: 12 }}>
