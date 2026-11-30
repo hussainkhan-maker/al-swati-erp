@@ -161,7 +161,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     setParty(v); now.current.party = v;
   };
   const pdf = async () => {
-    const en = role === "admin";
+    const en = false; // every measurement paper is in Arabic (only the digits are Western), the owner's too
     const doc: any = measureDoc(now.current.lines, subAr(d, now.current.party), projects.find((p: any) => p.id === now.current.pid)?.name || "", en);
     try { await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name)); } catch (e: any) { setMsg(e.message); }
   };

@@ -19,10 +19,22 @@ type Kind = "material" | "stone" | "measure" | "pay";
 const n0 = (v: any) => { const x = num(v); return Number.isFinite(x) ? x : 0; };
 /** m² of one line: stone = length cm × width cm × pieces; measure = length m × width m − deduction. */
 export const lineArea = (kind: Kind, l: any) => kind === "stone" ? r2((n0(l.l) * n0(l.w) * n0(l.qty)) / 10000) : kind === "measure" ? mArea(l) : 0;
+/** Stone sizes as the team says them: width first, then length ("30×60": 30 wide, 60 long), how many pieces, and the m². */
+const sizeOf = (l: any) => `${String(l.w ?? "")}×${String(l.l ?? "")}`;
+/** m² of each kind of stone on the sheet ("حجر ابيض مجلي": 12.6 m²), so the order and the supplier's bill can be checked per stone. */
+export const byStone = (lines: any[]) => { const m: Record<string, { m2: number; n: number }> = {}; lines.forEach((l) => { const k = String(l.stone || "").trim(); const g = (m[k] = m[k] || { m2: 0, n: 0 }); g.m2 = r2(g.m2 + lineArea("stone", l)); g.n += n0(l.qty); }); return Object.entries(m).map(([k, g]) => ({ k, ...g })); };
+function stoneDoc(lines: any[], title: string): Doc {
+  const anyPlace = lines.some((l) => String(l.place || "").trim()), anyNote = lines.some((l) => String(l.note || "").trim());
+  const cols = ["#", "الحجر", "المقاس سم (عرض×طول)", "العدد", "م²", ...(anyPlace ? ["المكان"] : []), ...(anyNote ? ["ملاحظات"] : [])];
+  const rows = lines.map((l, i) => [String(i + 1), String(l.stone || "").trim() || "-", sizeOf(l), String(l.qty), money(lineArea("stone", l)), ...(anyPlace ? [l.place || ""] : []), ...(anyNote ? [l.note || ""] : [])]);
+  const kinds = byStone(lines).filter((g) => g.k);
+  const total = r2(lines.reduce((t, l) => t + lineArea("stone", l), 0)), pieces = lines.reduce((t, l) => t + n0(l.qty), 0);
+  return { title, cols, rows, sum: [...(kinds.length > 1 ? kinds.map((g) => [`${g.k} (${g.n} حبة)`, money(g.m2)] as [string, string]) : []), ["عدد القطع", String(pieces)], ["المجموع م²", money(total)]], numCols: [] } as Doc;
+}
 const SITE_WORDS = ["عمود", "سقف", "جدار", "دیوار", "طول", "عرض", "خصم", "حدید", "سادہ", "چینل", "شانل", "زاویہ", "متر", "میٹر", "في", "ضرب"];
 /** What was measured, written the way the team says it (they do not read English): column → عمود, wall → دیوار / جدار… */
 export const elemWord = (e: any, _lang?: string) => elemName(e, false); // always the Arabic word, whoever is speaking
-const blank = (kind: Kind) => kind === "material" ? { name: "", size: "", qty: "", unit: "حبة", note: "" } : kind === "stone" ? { place: "", l: "", w: "", qty: "", note: "" } : { place: "", element: "", qty: "", l: "", w: "", deduct: "", system: "", photo: "" };
+const blank = (kind: Kind) => kind === "material" ? { name: "", size: "", qty: "", unit: "حبة", note: "" } : kind === "stone" ? { stone: "", place: "", w: "", l: "", qty: "", note: "" } : { place: "", element: "", qty: "", l: "", w: "", deduct: "", system: "", photo: "" };
 const filled = (kind: Kind, l: any) => kind === "material" ? String(l.name || "").trim() : kind === "measure" ? mValid(l) : n0(l.l) > 0 && n0(l.w) > 0;
 
 export default function Sheets() {
@@ -196,7 +208,8 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     const sum = r2(got.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
     const off = kind === "measure" ? r2(got.filter(mIsDed).reduce((t: number, l: any) => t + mGross(l), 0)) : 0, work = r2(sum + off);
     const parts = [
-      off ? L(`${got.length} lines added: work ${money(work)} square metres, khasam ${money(off)} taken off.`, `أضيف ${got.length} بنود: الأعمال ${money(work)} متر مربع، والخصم ${money(off)}.`, `${got.length} لائنیں لکھ دیں: کام ${money(work)} میٹر، خصم ${money(off)} میٹر کم کیا۔`)
+      kind === "stone" ? L(`${got.length} sizes added: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} pieces, ${money(sum)} square metres.`, `أضيف ${got.length} مقاسات: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} حبة، ${money(sum)} متر مربع.`, `${got.length} سائز لکھ دیے: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} پتھر، ${money(sum)} میٹر۔`)
+      : off ? L(`${got.length} lines added: work ${money(work)} square metres, khasam ${money(off)} taken off.`, `أضيف ${got.length} بنود: الأعمال ${money(work)} متر مربع، والخصم ${money(off)}.`, `${got.length} لائنیں لکھ دیں: کام ${money(work)} میٹر، خصم ${money(off)} میٹر کم کیا۔`)
       : kind === "material" ? L(`${got.length} items added.`, `أضيف ${got.length} بنود.`, `${got.length} چیزیں لکھ دیں۔`) : L(`${got.length} lines added, ${money(sum)} square metres.`, `أضيف ${got.length} بنود، ${money(sum)} متر مربع.`, `${got.length} لائنیں لکھ دیں، ${money(sum)} میٹر۔`),
       data.ask ? String(data.ask) : "",
     ].filter(Boolean);
@@ -275,12 +288,12 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     setBusy("pdf"); setMsg("");
     try {
       const p = pname(d, f.project_id), who = String(f.party || "").trim();
-      // Abu's and the supervisor's papers go to shops and subcontractors: Arabic. The owner's copy is in English.
-      const en = role === "admin"; const X = (e: string, a: string) => (en ? e : a);
+      // Every paper is in Arabic, the owner's too (only the digits are Western): it goes to shops and subcontractors as it is.
+      const en = false; const X = (e: string, a: string) => (en ? e : a);
       const doc: Doc = kind === "material"
         ? { title: `${X("Material order", "طلب مواد")} - ${p}${who ? " - " + who : ""}`, cols: ["#", X("Item", "الصنف"), X("Size / type", "المقاس / النوع"), X("Qty", "الكمية"), X("Unit", "الوحدة"), X("Notes", "ملاحظات")], rows: lines.map((l, i) => [String(i + 1), l.name, l.size || "", String(l.qty ?? ""), l.unit || "", l.note || ""]), sum: [[X("Items", "عدد البنود"), String(lines.length)]], numCols: [] }
         : kind === "stone"
-          ? { title: `${X("Stone sizes", "مقاسات الحجر")} - ${p}${who ? " - " + who : ""}`, cols: ["#", X("Place", "المكان"), X("Length cm", "الطول سم"), X("Width cm", "العرض سم"), X("Pieces", "العدد"), X("Notes", "ملاحظات"), X("m²", "م²")], rows: lines.map((l, i) => [String(i + 1), l.place || "", String(l.l), String(l.w), String(l.qty), l.note || "", lineArea(kind, l)]), sum: [[X("Pieces", "عدد القطع"), String(pieces)], [X("Total m²", "المجموع م²"), money(total)]], numCols: [6] }
+          ? stoneDoc(lines, `${X("Stone sizes", "مقاسات الحجر")} - ${p}${who ? " - " + who : ""}`)
           : (measureDoc(lines, subAr(d, who), p, en) as Doc);
       await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name));
     } catch (e: any) { setMsg(e.message); }
@@ -311,7 +324,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       </Card>
       {!locked ? <Card>
         <Voice value={text} onChange={setText} onDone={understand} hints={[...SITE_WORDS, ...subs]} placeholder={kind === "material" ? "زاوية 5×5 مئة حبة، غراء أبو جمال 10 كرتون، مسمار 10×100 مئتين"
-          : kind === "stone" ? "30×60 عشرين حبة للمدخل، 30×80 أربعين حبة للواجهة" : "عمود طول 3.2 عرض 0.6، سقف 4 في 2 خصم 0.5، جدار 6 في 3"} />
+          : kind === "stone" ? "حجر اصفر مسمفر: 10 حبة 30×60، 20 حبة 30×80" : "عمود طول 3.2 عرض 0.6، سقف 4 في 2 خصم 0.5، جدار 6 في 3"} />
         <Btn big kind="primary" title={L("Understand", "افهم", "سمجھو")} busy={busy === "read"} disabled={!text.trim()} onPress={understand} style={{ alignSelf: "stretch" }} />
       </Card> : null}
       <Card style={{ gap: 12 }}>
@@ -320,7 +333,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
             {kind === "measure" && mIsDed(l) ? <T bold color={c.bad}>{L("Khasam (deduction): taken off the total", "خصم: يُطرح من المجموع", "خصم: کل میں سے کم ہوگا")}</T> : null}
             <Row wrap style={{ alignItems: "flex-end" }}>
               {kind === "material" ? [F(i, "name", L("Item", "الصنف", "چیز")), F(i, "size", L("Size / type", "المقاس / النوع", "سائز"), 150), F(i, "qty", L("Qty", "الكمية", "تعداد"), 90, true), F(i, "unit", L("Unit", "الوحدة", "یونٹ"), 90)]
-                : kind === "stone" ? [F(i, "place", L("Place", "المكان", "جگہ")), F(i, "l", L("Length cm", "الطول سم", "طول cm"), 100, true), F(i, "w", L("Width cm", "العرض سم", "عرض cm"), 100, true), F(i, "qty", L("Pieces", "العدد", "تعداد"), 90, true)]
+                : kind === "stone" ? [F(i, "stone", L("Stone", "الحجر", "پتھر"), 170), F(i, "w", L("Width cm", "العرض سم", "عرض cm"), 90, true), F(i, "l", L("Length cm", "الطول سم", "طول cm"), 90, true), F(i, "qty", L("Pieces", "العدد", "تعداد"), 80, true), F(i, "place", L("Place", "المكان", "جگہ"))]
                   : [F(i, "place", L("Place", "المكان", "جگہ")), F(i, "element", L("Column, ceiling, wall…", "عمود، سقف، جدار…", "عمود، سقف، دیوار…"), 150), F(i, "qty", L("Count", "العدد", "تعداد"), 80, true), F(i, "l", L("Length m", "الطول م", "طول m"), 96, true), F(i, "w", L("Width m", "العرض م", "عرض m"), 96, true), ...(n0(l.m2) > 0 || (mIsDed(l) && !n0(l.l) && !n0(l.w)) ? [F(i, "m2", L("Or m²", "أو م²", "یا m²"), 90, true)] : []), ...(n0(l.deduct) > 0 ? [F(i, "deduct", L("Deduct m²", "الخصم م²", "خصم m²"), 96, true)] : [])]}
             </Row>
             <Row wrap>
@@ -335,6 +348,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
           </View>))}
         {!locked ? <Btn kind="ghost" icon={<Icon name="plus" size={16} color={c.accent} />} title={L("Add a line", "أضف بندًا", "لائن ڈالیں")} onPress={() => setF((x: any) => ({ ...x, lines: [...x.lines, blank(kind)] }))} /> : null}
         {kind !== "material" ? <Row style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }}><T bold style={{ flex: 1 }}>{L("Total", "المجموع", "کل")}{kind === "stone" ? ` · ${pieces} ${L("pieces", "حبة", "پتھر")}` : ""}</T><T bold size={20}>{money(total)} m²</T></Row> : null}
+        {kind === "stone" && byStone(lines).filter((g) => g.k).length > 1 ? <T muted size={14}>{byStone(lines).filter((g) => g.k).map((g) => `${g.k}: ${g.n} ${L("pieces", "حبة", "پتھر")}, ${money(g.m2)} m²`).join("  ·  ")}</T> : null}
         {kind === "measure" && dedSum ? <T size={14} color={c.bad}>{L(`Work ${money(workSum)} m² − khasam ${money(dedSum)} m² = ${money(total)} m²`, `الأعمال ${money(workSum)} م² − الخصم ${money(dedSum)} م² = ${money(total)} م²`, `کام ${money(workSum)} میٹر − خصم ${money(dedSum)} میٹر = ${money(total)} میٹر`)}</T> : null}
         {kind === "measure" && bySystem.some((g) => g.k) ? <T muted size={14}>{bySystem.map((g) => `${g.k === "channel" ? L("On C-channel (steel)", "على القناة (حديد)", "چینل پر (حدید)") : g.k === "wall" ? L("On the wall (plain)", "على الجدار (سادة)", "دیوار پر (سادہ)") : L("Not chosen", "غير محدد", "نہیں چنا")}: ${money(g.m2)} m²`).join("  ·  ")}</T> : null}
       </Card>
