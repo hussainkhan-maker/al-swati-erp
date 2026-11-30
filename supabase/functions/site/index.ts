@@ -153,6 +153,26 @@ Projects: the team calls a project by its area or any nickname. If the context h
       await db.from("agent_inbox").insert({ source: "staff", kind: "approval", area: "site", status: "waiting", title: `Naya project: ${name} (${me2?.name || prof.role} ne bol kar banaya)`, body: `${me2?.name || prof.role} ne is project ka naam liya jo app me nahi tha, aur us ki haan pe ye Abu ke hisse me ban gaya.\nApprove = project rehne dein; phir Projects me khol kar service fee, client aur company bhar dein.\nReject = project band ho jayega.`, data: { type: "new_project", project_id: made.id, from: me2?.name || "", role: prof.role, benefit: "Naya project: details bharni hain" } }).then(() => {}, () => {});
       return json({ id: made.id, name: made.name });
     }
+    // A correction said on a sheet that already has lines ("the 5 columns make them 4", "line 3 delete", "door khasam 2 by 1
+    // nahi 2 by 0.9"). Only the changes come back as steps; the app applies them, so a row he did not mean is never touched.
+    if (p.action === "edit") {
+      if (!TASK[kind] || !text) return json({ error: "Nothing to read" }, 400);
+      const rows = (Array.isArray(p.lines) ? p.lines : []).slice(0, 150).map((l: any, i: number) => ({ row: i + 1, ...l }));
+      const got = await read([FAST, MODEL], SYSTEM, `${TASK[kind]}
+THE SHEET ALREADY HAS THESE ROWS, numbered as the speaker sees them on his screen: ${JSON.stringify(rows).slice(0, 12000)}
+The note may correct rows, delete rows, add new rows, or all of these. Return {"ops":[...],"party":"<the name if he names a subcontractor or supplier, else empty>","ask":"<as the system rules say>"}.
+Steps in "ops", in the order he said them:
+ {"op":"set","row":<n>,"set":{<only the fields that change, with the same field names and units as the rows>}}
+ {"op":"plus","row":<n>,"field":"<qty, l, w or m2>","by":<number to add; negative to take away>}
+ {"op":"del","row":<n>}
+ {"op":"add","line":{<a new row in the format above>}}
+Which row he means: by its number when he says one ("line 3", "row 3", "number 3", "teesri", "تیسری لائن", "نمبر 3", "सतर 3"); "last / aakhri / پچھلی / آخری" is the last row; otherwise by what he describes ("the 5 columns" = the row with عمود and qty 5; "the door khasam" = the deduction row with باب; "the ceiling" = the row with سقف; "30×60 wale pathar" = the stone row 30×60). If more than one row fits and he did not say which, return no step for it and ask which row number. "X kar do / X karo / X likho" sets that value ("5 amood ko 4 kar do" = set qty 4; "tool 3.5 kar do" = set l 3.5; "is ko khasam bana do" = set ded true). "X aur barha do / X ziyada" = plus +X; "X kam kar do / X ghata do" = plus -X. "nahi, 3 by 2 tha / 3 by 2 likho" after naming a row replaces that row's size. Delete only what he asks to delete. Never change a row he did not mean. Everything he newly measures or newly orders is an add step, written by the rules above.
+REPLY LANGUAGE: ${replyLang}
+${terms.length ? "This team's own words (said → written): " + JSON.stringify(terms.slice(-120)) + "\n" : ""}${p.names?.length ? "Known names (subcontractors, suppliers): " + JSON.stringify(p.names).slice(0, 1500) + "\n" : ""}THE NOTE: ${text}`, 2000);
+      await db.from("ai_usage").insert({ user_id: who.user.id, task: "site_edit_" + kind, model: got.model, input_tokens: got.usage.input_tokens || 0, output_tokens: got.usage.output_tokens || 0 }).then(() => {}, () => {});
+      const o = cut(got.text);
+      return json({ ops: Array.isArray(o.ops) ? o.ops.slice(0, 100) : [], party: String(o.party || "").slice(0, 120), ask: String(o.ask || "").slice(0, 300) });
+    }
     if (!TASK[kind] || !text) return json({ error: "Nothing to read" }, 400);
     const content = `${TASK[kind]} Add "ask" as the system rules say.\nREPLY LANGUAGE: ${replyLang}\n${terms.length ? "This team's own words, learned from earlier sheets (said → written): " + JSON.stringify(terms.slice(-120)) + "\n" : ""}${p.names?.length ? "Known names (subcontractors, suppliers): " + JSON.stringify(p.names).slice(0, 1500) + "\n" : ""}THE NOTE: ${text}`;
     const got = await read([FAST, MODEL], SYSTEM, content, 1800);

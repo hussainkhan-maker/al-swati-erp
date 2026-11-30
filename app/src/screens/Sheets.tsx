@@ -10,7 +10,7 @@ import { Voice } from "../components/Voice";
 import { pname, subAr, subHeard, subKey, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
-import { elemName, looksLikeMeasure, mArea, mGross, mIsDed, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
+import { applyEdits, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
 import { Doc, docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { Btn, Card, Empty, Field, H1, Icon, Photo, Pill, Rise, Row, Screen, Segmented, Select, Sheet, T, Tile, useColors } from "../ui";
@@ -204,6 +204,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const take = (data: any, heard: string) => {
     const got = (data.lines || []).map((l: any) => ({ ...blank(kind), ...l, ...(kind === "measure" ? { element: elemWord(l.element, lang) } : {}) }));
     if (!got.length) throw new Error(data.ask || L("Nothing understood. Say it again, one item at a time.", "لم أفهم. قلها مرة أخرى، بندًا بندًا.", "سمجھ نہیں آیا۔ دوبارہ بولیں، ایک ایک چیز۔"));
+    prev.current = f.lines;
     setF((x: any) => ({ ...x, party: x.party || (kind === "measure" ? subKey(d, data.party) : "") || data.party || "", heard: [x.heard, heard].filter(Boolean).join(" | "), lines: [...x.lines.filter((l: any) => filled(kind, l)), ...got] }));
     const sum = r2(got.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
     const off = kind === "measure" ? r2(got.filter(mIsDed).reduce((t: number, l: any) => t + mGross(l), 0)) : 0, work = r2(sum + off);
@@ -215,14 +216,37 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     ].filter(Boolean);
     setMsg(parts.join(" "));
   };
+  // "ghalat" takes back the last thing done on this sheet; a correction is read with the rows already written.
+  const prev = useRef<any[] | null>(null);
+  /** One row said back the way it stands now. */
+  const desc = (l: any) => kind === "measure" ? `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""} ${mSized(l) ? `${l.l} × ${l.w}` : ""} = ${money(mGross(l))}`.replace(/\s+/g, " ").trim()
+    : kind === "stone" ? `${l.stone || ""} ${l.w}×${l.l} · ${l.qty} ${L("pieces", "حبة", "پتھر")} = ${money(lineArea("stone", l))} m²`.trim()
+      : `${l.name || ""} ${l.size || ""} ${l.qty ?? ""} ${l.unit || ""}`.replace(/\s+/g, " ").trim();
+  const strip = (l: any) => kind === "measure" ? { element: l.element || "", place: l.place || "", qty: mQty(l), l: n0(l.l), w: n0(l.w), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), ...(mIsDed(l) ? { ded: true } : {}), system: l.system || "" }
+    : kind === "stone" ? { stone: l.stone || "", place: l.place || "", w: n0(l.w), l: n0(l.l), qty: n0(l.qty), note: l.note || "" } : { name: l.name || "", size: l.size || "", qty: l.qty ?? "", unit: l.unit || "", note: l.note || "" };
+  const correct = async (said: string, have: any[]) => {
+    const { data, error } = await supabase.functions.invoke("site", { body: { action: "edit", kind, text: said, lang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80), lines: have.map(strip) } });
+    if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
+    const r = applyEdits(have, (data as any).ops || [], kind, (l: any) => ({ ...blank(kind), ...l }));
+    r.lines = r.lines.map((l: any) => (kind === "measure" ? { ...l, element: elemWord(l.element, lang) } : l)).filter((l: any) => filled(kind, l));
+    if (!r.changed.length && !r.removed.length && !r.added.length) { setMsg((data as any).ask || L("Which line? Say its number, for example: line 3.", "أي بند؟ قل رقمه، مثلًا: البند 3.", "کون سی لائن؟ نمبر بولیں، جیسے: لائن 3۔")); return; }
+    prev.current = f.lines;
+    setF((x: any) => ({ ...x, party: x.party || (kind === "measure" ? subKey(d, (data as any).party) : "") || "", heard: [x.heard, text].filter(Boolean).join(" | "), lines: r.lines }));
+    const tot = r2(r.lines.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
+    setMsg([...r.changed.map((n) => `${L("Line", "البند", "لائن")} ${n}: ${desc(r.lines[n - 1 - r.removed.filter((x) => x < n).length] || {})}`), ...r.removed.map((n) => L(`Line ${n} removed`, `حُذف البند ${n}`, `لائن ${n} ہٹا دی`)), ...(r.added.length ? [L(`${r.added.length} added`, `أضيف ${r.added.length}`, `${r.added.length} نئی لائن`)] : []), ...(kind !== "material" ? [`${L("Total", "المجموع", "کل")} ${money(tot)} m²`] : [])].join("۔ "));
+  };
   const understand = async () => {
     if (!text.trim()) return;
+    const plain = text.trim().length < 40 && /(गलत|ग़लत|غلط|ghalat|galat|wrong|undo|واپس|wapas|خطأ|تراجع)/i.test(text) && !/\d/.test(voiceFix(text)) && !/(line|row|number|لائن|سطر|نمبر|लाइन|नंबर|wala|wali|والا|والی|वाला)/i.test(text) && !namesItem(text);
+    if (plain && prev.current) { const back = prev.current; prev.current = null; setF((x: any) => ({ ...x, lines: back.length ? back : [blank(kind)] })); setText(""); setMsg(L("Last change taken back.", "أُلغي آخر تغيير.", "آخری تبدیلی واپس لے لی۔")); return; }
     // "PDF", "share", "bhej do": he asks for the paper, not for another line.
     if (/^\s*(pdf|p\.?d\.?f|پی ?ڈی ?ایف|بي ?دي ?اف|share|شیئر|بھیج|send|ارسل|أرسل)[\s\S]{0,40}$/i.test(text.trim()) && lines.length) { stopListening(); setText(""); share(); return; }
     stopListening(); setBusy("read"); setMsg("");
     try {
       // The same reading as the live sheet: "qisam" → khasam, ishariya → point, and a plain line is read on the phone at once.
       const said = voiceFix(text, kind === "measure");
+      const have = (f.lines as any[]).filter((l) => filled(kind, l));
+      if (have.length && EDIT_SAID.test(said)) { await correct(said, have); setText(""); setBusy(""); return; }
       const quick = kind === "measure" ? quickLine(said) : null;
       if (quick) { take({ party: "", lines: [quick] }, text); setText(""); setBusy(""); return; }
       const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80) } });
@@ -330,6 +354,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       <Card style={{ gap: 12 }}>
         {(f.lines as any[]).map((l, i) => (
           <View key={i} style={[{ gap: 6, paddingTop: i ? 12 : 0, borderTopWidth: i ? 1 : 0, borderColor: c.line }, kind === "measure" && mIsDed(l) ? { backgroundColor: c.badSoft, borderRadius: 10, padding: 10, borderTopWidth: 0, marginTop: i ? 4 : 0 } : null]}>
+            {filled(kind, l) ? <T bold muted size={13}>{L("Line", "البند", "لائن")} {(f.lines as any[]).slice(0, i + 1).filter((x) => filled(kind, x)).length}</T> : null}
             {kind === "measure" && mIsDed(l) ? <T bold color={c.bad}>{L("Khasam (deduction): taken off the total", "خصم: يُطرح من المجموع", "خصم: کل میں سے کم ہوگا")}</T> : null}
             <Row wrap style={{ alignItems: "flex-end" }}>
               {kind === "material" ? [F(i, "name", L("Item", "الصنف", "چیز")), F(i, "size", L("Size / type", "المقاس / النوع", "سائز"), 150), F(i, "qty", L("Qty", "الكمية", "تعداد"), 90, true), F(i, "unit", L("Unit", "الوحدة", "یونٹ"), 90)]

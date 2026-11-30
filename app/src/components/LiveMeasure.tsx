@@ -9,7 +9,7 @@ import { Pressable, View } from "react-native";
 import { subAr, subHeard, subKey, useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
-import { elemName, mArea, mGross, mIsDed, mQty, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
+import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
@@ -51,6 +51,11 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
   };
   /** Say it aloud. The microphone stays off until he taps it for the next place. */
   const tell = (text: string) => { setMsg(text); say(text, { language: sl }); };
+  // Every change is kept, so "ghalat" takes back the last thing done: the last sentence's lines, or the last correction.
+  const hist = useRef<any[][]>([]);
+  const keep = () => { hist.current = [...hist.current.slice(-19), now.current.lines]; };
+  /** One row said back the way it stands: "3: 5 عمود 4.2 × 2 = 42". */
+  const desc = (l: any) => `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""} ${mSized(l) ? `${l.l} × ${l.w}` : ""} = ${money(mGross(l))}`.replace(/\s+/g, " ").trim();
 
   const save = async (next: any[], status = "draft") => {
     const { pid: P, party: W } = now.current;
@@ -63,16 +68,37 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     } catch (e: any) { setMsg(e.message); return false; }
   };
 
+  /** A line the reader sent, in the sheet's own shape. The fixing (wall / C-channel) carries on until he names another. */
+  const toLine = (l: any, text: string) => { if (l.system) sys.current = l.system; return { ...(l.ded ? { ded: true } : {}), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), place: l.place || "", element: elemWord(l.element, "ar"), qty: n0(l.qty) > 1 ? n0(l.qty) : 1, l: l.l, w: l.w, deduct: n0(l.deduct) || 0, system: l.system || sys.current || "", photo: "", heard: text }; };
   const handle = async (text: string) => {
     const short = text.trim().length < 40;
     if (short && STOP.test(text)) { want.current = false; stopListening(); setOn(false); const T = r2(now.current.lines.reduce((t, l) => t + area(l), 0)); setMsg(""); say(L(`Stopped. ${now.current.lines.length} lines, ${money(T)} square metres. Check them, then press Final.`, `توقفت. ${now.current.lines.length} بنود، ${money(T)} متر مربع. راجعها ثم اضغط نهائي.`, `رک گیا۔ ${now.current.lines.length} لائنیں، ${money(T)} میٹر۔ دیکھ کر فائنل دبائیں۔`), { language: sl }); return; }
-    if (short && UNDO.test(text)) {
+    // "ghalat / hata do" alone takes back the last entry; with a number, a line or an item named it is a correction of that row.
+    if (short && UNDO.test(text) && !/\d/.test(voiceFix(text)) && !/(line|row|number|لائن|سطر|نمبر|लाइन|नंबर|wala|wali|wale|والا|والی|والے|वाला|वाली)/i.test(text) && !namesItem(text)) {
       const cur = now.current.lines; if (!cur.length) { tell(L("Nothing to remove.", "لا يوجد ما يحذف.", "ہٹانے کو کچھ نہیں۔")); return; }
-      const next = cur.slice(0, -1); setLines(next); now.current.lines = next; await save(next);
-      tell(L(`Last line removed. Total ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `حذف آخر بند. المجموع ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `آخری لائن ہٹا دی۔ کل ${money(r2(next.reduce((t, l) => t + area(l), 0)))} میٹر۔`)); return;
+      const back = hist.current.pop(); const next = back && back.length <= cur.length + 50 ? back : cur.slice(0, -1); setLines(next); now.current.lines = next; await save(next);
+      tell(L(`Last entry taken back. Total ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `أُلغي آخر إدخال. المجموع ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `آخری اندراج واپس لے لیا۔ کل ${money(r2(next.reduce((t, l) => t + area(l), 0)))} میٹر۔`)); return;
     }
     // On this page "qisam / قسم" is always the microphone mishearing "khasam / خصم" (deduction): it is put right before reading.
     const fixed = voiceFix(text);
+    // A correction ("line 3 delete", "5 amood wale 4 kar do") is read together with the rows already written, so the right row changes.
+    if (now.current.lines.length && EDIT_SAID.test(fixed)) {
+      const strip = (l: any) => ({ element: l.element || "", place: l.place || "", qty: mQty(l), l: n0(l.l), w: n0(l.w), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), ...(mIsDed(l) ? { ded: true } : {}), system: l.system || "" });
+      const { data, error } = await supabase.functions.invoke("site", { body: { action: "edit", kind: "measure", text: fixed, lang, names: subHeard(d, subs).slice(0, 80), lines: now.current.lines.map(strip) } });
+      if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
+      const r = applyEdits(now.current.lines, (data as any).ops || [], "measure", (l: any) => toLine(l, text));
+      r.lines = r.lines.map((l: any) => ({ ...l, element: elemWord(l.element, "ar") })).filter(mValid);
+      if (!r.changed.length && !r.removed.length && !r.added.length) { tell((data as any).ask || L("Which line? Say its number, for example: line 3.", "أي بند؟ قل رقمه، مثلًا: البند 3.", "کون سی لائن؟ نمبر بولیں، جیسے: لائن 3۔")); return; }
+      keep(); setLines(r.lines); now.current.lines = r.lines;
+      if (!(await save(r.lines))) return;
+      const T = r2(r.lines.reduce((t, l) => t + area(l), 0));
+      const parts = [
+        ...r.changed.map((n) => `${L("Line", "البند", "لائن")} ${n}: ${desc(r.lines[n - 1 - r.removed.filter((x) => x < n).length] || {})}`),
+        ...r.removed.map((n) => L(`Line ${n} removed`, `حُذف البند ${n}`, `لائن ${n} ہٹا دی`)),
+        ...(r.added.length ? [L(`${r.added.length} added`, `أضيف ${r.added.length}`, `${r.added.length} نئی لائن`)] : []),
+      ];
+      tell(`${parts.join("۔ ")}۔ ${L("Total", "المجموع", "کل")} ${money(T)}`); return;
+    }
     // A plain entry is read on the phone at once; only a sentence with a name, a place or anything unclear goes to the server.
     const quick = quickLine(fixed);
     let r: any;
@@ -85,9 +111,9 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     const said = r.party ? subKey(d, r.party) || subs.find((x) => x.toLowerCase() === String(r.party).toLowerCase()) : "";
     if (said && now.current.party && said !== now.current.party) switchParty(said);
     if (r.party && !now.current.party) { const hit = said || String(r.party); setParty(hit); now.current.party = hit; }
-    const got = (r.lines || []).map((l: any) => { if (l.system) sys.current = l.system; return { ...(l.ded ? { ded: true } : {}), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), place: l.place || "", element: elemWord(l.element, "ar"), qty: n0(l.qty) > 1 ? n0(l.qty) : 1, l: l.l, w: l.w, deduct: n0(l.deduct) || 0, system: l.system || sys.current || "", photo: "", heard: text }; }).filter(mValid);
+    const got = (r.lines || []).map((l: any) => toLine(l, text)).filter(mValid);
     if (!got.length) { tell(/\d/.test(text) ? L("I heard one size only. Say it with a word between: 3 zarb 3, or tool 3 ardh 3.", "سمعت مقاسًا واحدًا فقط. قلها هكذا: 3 ضرب 3، أو طول 3 عرض 3.", "صرف ایک ناپ سنا۔ ایسے بولیں: 3 ضرب 3، یا طول 3 عرض 3۔") : L(`Ready${now.current.party ? ", " + now.current.party : ""}. Say each place.`, `جاهز${now.current.party ? "، " + now.current.party : ""}. قل كل مكان.`, `تیار${now.current.party ? "، " + now.current.party : ""}۔ ہر جگہ بولتے جائیں۔`)); return; }
-    const next = [...now.current.lines, ...got]; setLines(next); now.current.lines = next;
+    keep(); const next = [...now.current.lines, ...got]; setLines(next); now.current.lines = next;
     if (!(await save(next))) return; // the reason it was not saved stays on the screen instead of a read-back that sounds like success
     const T = r2(next.reduce((t, l) => t + area(l), 0));
     const back = got.map((l: any) => { const sized = n0(l.l) > 0 && n0(l.w) > 0; return `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""}${sized ? ` ${l.l} ${L("by", "في", "ضرب")} ${l.w}` : ""}${n0(l.deduct) ? ` ${L("minus", "خصم", "خصم")} ${l.deduct}` : ""}، ${money(mGross(l))}`; }).join("۔ ");
@@ -166,7 +192,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     try { await makeAndShare(doc, docHTML(doc, en ? "en" : "ar", profile.name)); } catch (e: any) { setMsg(e.message); }
   };
   const addTyped = () => { const t = typed.trim(); if (!t) return; setTyped(""); queue.current.push(t); pump(); };
-  const removeAt = async (i: number) => { const next = lines.filter((_, j) => j !== i); setLines(next); now.current.lines = next; await save(next); };
+  const removeAt = async (i: number) => { keep(); const next = lines.filter((_, j) => j !== i); setLines(next); now.current.lines = next; await save(next); };
   const finish = async () => {
     if (!sure) { setSure(true); return; }
     setSure(false);

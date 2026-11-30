@@ -103,8 +103,21 @@ export function quickLine(raw: string): any | null {
 
 /** What the microphone gets wrong on a measuring note is put right before it is read:
  *  "qisam / قسم" is always "khasam / خصم" (deduction) here, and "3 ishariya 20" is 3.20. */
-/** "3 ishariya 20" (how Abu and the supervisors say a point) is written 3.20, in every voice box of the app. */
-export const pointFix = (text: string) => String(text || "").replace(/(\d+)\s*(?:ishariy[ae]|isharia|ashariya|asharia|اشاریہ|اشاریے|اشاریا|اعشاریہ|عشاریہ|اشارية|فاصلة|فاصله|point|پوائنٹ|इशारिया|इशारिये|इशारिए|अशारिया|पॉइंट)\s*(\d+)/gi, "$1.$2");
+/** Numbers said as words (Urdu, Hindi, Roman Urdu, Arabic), so "do ishariya char" can be written 2.4. */
+const UR = "صفر زیرو ایک دو تین چار پانچ چھ سات آٹھ نو دس گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس بیس اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس تیس اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس چالیس اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس پچاس اکاون باون تریپن چون پچپن چھپن ستاون اٹھاون انسٹھ ساٹھ اکسٹھ باسٹھ تریسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر اکہتر بہتر تہتر چوہتر پچھتر چھہتر ستتر اٹھہتر اناسی اسی اکیاسی بیاسی تراسی چوراسی پچاسی چھیاسی ستاسی اٹھاسی نواسی نوے اکانوے بانوے ترانوے چورانوے پچانوے چھیانوے ستانوے اٹھانوے ننانوے".split(" ");
+const NUMW: Record<string, number> = {};
+UR.forEach((w, i) => { NUMW[w] = i <= 1 ? 0 : i - 1; });
+([["اک", 1], ["چھے", 6], ["چھہ", 6], ["اٹھ", 8], ["آٹھ", 8], ["سو", 100],
+  ["zero", 0], ["ziro", 0], ["sifar", 0], ["ek", 1], ["aik", 1], ["do", 2], ["teen", 3], ["tin", 3], ["char", 4], ["chaar", 4], ["panch", 5], ["paanch", 5], ["chhe", 6], ["chay", 6], ["che", 6], ["saat", 7], ["sat", 7], ["aath", 8], ["ath", 8], ["nau", 9], ["no", 9], ["das", 10], ["gyarah", 11], ["barah", 12], ["terah", 13], ["chaudah", 14], ["pandrah", 15], ["solah", 16], ["satrah", 17], ["atharah", 18], ["unnees", 19], ["bees", 20], ["pachees", 25], ["pachis", 25], ["tees", 30], ["pantees", 35], ["chalees", 40], ["chalis", 40], ["pentalees", 45], ["pachas", 50], ["pachpan", 55], ["saath", 60], ["sath", 60], ["painsath", 65], ["sattar", 70], ["pachattar", 75], ["assi", 80], ["nabbe", 90], ["nawe", 90],
+  ["शून्य", 0], ["ज़ीरो", 0], ["जीरो", 0], ["एक", 1], ["दो", 2], ["तीन", 3], ["चार", 4], ["पांच", 5], ["पाँच", 5], ["छह", 6], ["छः", 6], ["छे", 6], ["सात", 7], ["आठ", 8], ["नौ", 9], ["दस", 10], ["ग्यारह", 11], ["बारह", 12], ["तेरह", 13], ["चौदह", 14], ["पंद्रह", 15], ["सोलह", 16], ["सत्रह", 17], ["अठारह", 18], ["उन्नीस", 19], ["बीस", 20], ["पच्चीस", 25], ["तीस", 30], ["पैंतीस", 35], ["चालीस", 40], ["पैंतालीस", 45], ["पचास", 50], ["पचपन", 55], ["साठ", 60], ["पैंसठ", 65], ["सत्तर", 70], ["पचहत्तर", 75], ["अस्सी", 80], ["नब्बे", 90],
+  ["واحد", 1], ["اثنين", 2], ["اثنان", 2], ["ثلاثة", 3], ["ثلاث", 3], ["اربعة", 4], ["أربعة", 4], ["خمسة", 5], ["ستة", 6], ["سبعة", 7], ["ثمانية", 8], ["تسعة", 9], ["عشرة", 10], ["عشرين", 20], ["خمسة وعشرين", 25], ["ثلاثين", 30], ["اربعين", 40], ["أربعين", 40], ["خمسين", 50], ["ستين", 60], ["سبعين", 70], ["ثمانين", 80], ["تسعين", 90]] as [string, number][]).forEach(([w, n]) => { NUMW[w] = n; });
+const ISH = "ishariy[ae]|isharia|ashariya|asharia|ishariyah|اشاریہ|اشاریے|اشاریا|اشاريه|اشارية|اعشاریہ|عشاریہ|اعشارية|فاصلة|فاصله|point|پوائنٹ|پوانٹ|प्वाइंट|पॉइंट|पोइंट|इशारिया|इशारिये|इशारिए|ईशारिया|अशारिया|दशमलव";
+/** Arabic-Indic, Persian and Hindi digits are written 0-9. */
+export const asciiDigits = (t: string) => String(t || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))).replace(/(\d)[٫](\d)/g, "$1.$2");
+const asNum = (w: string) => (/^\d+$/.test(w) ? w : NUMW[w] !== undefined ? String(NUMW[w]) : NUMW[w.toLowerCase()] !== undefined ? String(NUMW[w.toLowerCase()]) : "");
+/** "3 ishariya 20", "do ishariya char", "2 اشاریہ چار" (how Abu and the supervisors say a point) are written 3.20 and 2.4,
+ *  in every voice box of the app. Only the two words on each side of "ishariya" are touched, nothing else in the sentence. */
+export const pointFix = (text: string) => asciiDigits(text).replace(new RegExp(`(\\d+|[\\p{L}\\p{M}]+)\\s*(?:${ISH})\\s*(\\d+|[\\p{L}\\p{M}]+)`, "giu"), (m, a, b) => { const x = asNum(a), y = asNum(b); return x && y ? `${x}.${y}` : m; });
 export function voiceFix(text: string, khasam = true): string {
   let t = pointFix(text);
   if (!khasam) return t; // outside a measurement "qisam" may mean "type", so it is left as said
@@ -113,3 +126,30 @@ export function voiceFix(text: string, khasam = true): string {
 }
 /** A note that is plainly a measurement (a column, a wall, a door to take off…), so "qisam" in it means khasam. */
 export const looksLikeMeasure = (t: string) => /عمود|سقف|جدار|كمرة|کیمرہ|باب|شباك|شبابيك|شبابیک|خصم|khasam|amood|amud|saqaf|jidar|deewar|diwar|darwaz|door|window|column|ceiling|wall|پیمائش|पैमाइश|खसम|अमूद|जेदार|دروازہ|دروازے|کھڑکی|دیوار|ستون|چھت|meter\s*(kr|kar)/i.test(String(t || ""));
+
+/** A sentence that changes what is already on the sheet ("line 3 delete", "5 amood wale 4 kar do", "badal do"). Such a sentence
+ *  is read together with the rows already written, so the right row is changed; new entries in it are still added. */
+export const EDIT_SAID = /\b(edit|change|chenge|badal|badlo|badl|tabdeel|delete|hata|hatao|remove|kam\s*kar|ziyada|zyada|ziada|barha|ghata|theek\s*kar|thik\s*kar|sahi\s*kar|correct|replace|instead|row|line|number|nambar|wala|wali|wale|teesri|doosri|dusri|pehli|aakhri|akhri|pichli)\b|بدل|تبدیل|تبديل|غير|عدل|تعديل|احذف|حذف|امسح|ہٹا|مٹا|نکال|کینسل|کم\s*کر|زیادہ|زياده|بڑھا|گھٹا|ٹھیک\s*کر|صحیح\s*کر|درست|لائن|سطر|نمبر|کی\s*جگہ|بجائے|والا|والی|والے|پہلی|دوسری|تیسری|چوتھی|پانچویں|آخری|پچھلی|بدلو|ڈیلیٹ|ڈلیٹ|ایڈٹ|چینج\s*کر|ریموو|کریکٹ|اپڈیٹ|बदल|हटा|मिटा|लाइन|नंबर|ठीक\s*कर|सही\s*कर|चेंज|एडिट|डिलीट|कम\s*कर|ज़्यादा|ज्यादा|बढ़ा|वाला|वाली|वाले|आखिरी|पिछली/i;
+/** What each kind of sheet lets a spoken correction change. */
+export const EDIT_FIELDS: Record<string, string[]> = { measure: ["element", "place", "qty", "l", "w", "m2", "ded", "system"], stone: ["stone", "place", "w", "l", "qty", "note"], material: ["name", "size", "qty", "unit", "note"] };
+/** The steps the reader sent back, applied to the rows as they stand: changes and deletions by the row number he saw,
+ *  new rows at the end. `make` turns a new row into the sheet's own shape. What changed is listed so it can be said back. */
+export function applyEdits(rows: any[], ops: any[], kind: string, make: (l: any) => any) {
+  const ok = EDIT_FIELDS[kind] || [], next = rows.map((l) => ({ ...l })), gone = new Set<number>(), changed = new Set<number>(); const added: any[] = [];
+  for (const o of ops || []) {
+    const i = Math.round(Number(o?.row)) - 1, has = i >= 0 && i < next.length;
+    if (o?.op === "del" && has) gone.add(i);
+    else if (o?.op === "set" && has && o.set && typeof o.set === "object") {
+      for (const [k, v] of Object.entries(o.set)) if (ok.includes(k)) next[i][k] = k === "ded" ? !!v : v;
+      if (o.set.ded === false) delete next[i].ded;
+      if ((n0(o.set.l) > 0 || n0(o.set.w) > 0) && !("m2" in o.set)) delete next[i].m2; // a new size replaces an area said before
+      changed.add(i);
+    } else if (o?.op === "plus" && has && ["qty", "l", "w", "m2"].includes(o.field) && Number.isFinite(Number(o.by))) {
+      const base = o.field === "qty" ? (kind === "measure" ? mQty(next[i]) : n0(next[i].qty)) : n0(next[i][o.field]);
+      const v = r2(base + Number(o.by)); if (v > 0) { next[i][o.field] = v; changed.add(i); } else if (o.field === "qty") gone.add(i);
+    } else if (o?.op === "add" && o.line && typeof o.line === "object") added.push(make(o.line));
+  }
+  return { lines: [...next.filter((_, i) => !gone.has(i)), ...added], changed: [...changed].filter((i) => !gone.has(i)).map((i) => i + 1), removed: [...gone].map((i) => i + 1), added };
+}
+/** The sentence names a measured item or a deduction ("khasam hata do", "amood wala hata do"), so it is about one row. */
+export const namesItem = (t: string) => /khasam|خصم|खसम|qisam|قسم|کسم/i.test(t) || NAMES.some(([re]) => re.test(t));
