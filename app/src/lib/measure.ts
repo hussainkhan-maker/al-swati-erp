@@ -84,3 +84,14 @@ export function quickLine(raw: string): any | null {
   if (nums.length === 1 && ded && !element) return { ...base, qty: 1, l: 0, w: 0, m2: nums[0].v }; // "خصم 1.5"
   return null;
 }
+
+/** What the microphone gets wrong on a measuring note is put right before it is read:
+ *  "qisam / قسم" is always "khasam / خصم" (deduction) here, and "3 ishariya 20" is 3.20. */
+export function voiceFix(text: string, khasam = true): string {
+  let t = String(text || "").replace(/(\d+)\s*(?:ishariya|ishariye|isharia|ashariya|asharia|اشاریہ|اشاریے|اعشاریہ|عشاریہ|اشاریا|فاصلة|فاصله|point|پوائنٹ|इशारिया|इशारिये|अशारिया|पॉइंट)\s*(\d+)/gi, "$1.$2");
+  if (!khasam) return t; // outside a measurement "qisam" may mean "type", so it is left as said
+  t = t.replace(/قسم|کسم|كسم|خسم|قصم|حسم|کسام|خصام|قسام|खसम|कसम|क़िस्म|किस्म|क़सम/g, "خصم");
+  return t.replace(/\b(qisam|kisam|qasam|kasam|qism|khasm|hasam|kasm|kassam|qasim)\b/gi, "khasam");
+}
+/** A note that is plainly a measurement (a column, a wall, a door to take off…), so "qisam" in it means khasam. */
+export const looksLikeMeasure = (t: string) => /عمود|سقف|جدار|كمرة|کیمرہ|باب|شباك|شبابيك|شبابیک|خصم|khasam|amood|amud|saqaf|jidar|deewar|diwar|darwaz|door|window|column|ceiling|wall|پیمائش|पैमाइश|खसम|अमूद|जेदार|دروازہ|دروازے|کھڑکی|دیوار|ستون|چھت|meter\s*(kr|kar)/i.test(String(t || ""));

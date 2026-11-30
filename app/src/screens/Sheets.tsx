@@ -10,7 +10,7 @@ import { Voice } from "../components/Voice";
 import { pname, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
-import { mArea, mValid, measureDoc } from "../lib/measure";
+import { looksLikeMeasure, mArea, mGross, mIsDed, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { Doc, docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { Btn, Card, Empty, Field, H1, Icon, Photo, Pill, Rise, Row, Screen, Segmented, Select, Sheet, T, Tile, useColors } from "../ui";
@@ -58,7 +58,8 @@ export default function Sheets() {
     setSBusy(false);
   };
   const understandAll = async () => {
-    const text = say.trim(); if (!text) return;
+    const raw = say.trim(); if (!raw) return;
+    const text = voiceFix(raw, looksLikeMeasure(raw)); // "qisam" heard for khasam, "3 ishariya 20" for 3.20
     stopListening(); setSBusy(true); setSMsg("");
     try {
       const names = [...new Set([...(d.sub_names || (d.subcontractors || []).map((x: any) => x.name) || []).map((x: any) => (typeof x === "string" ? x : x?.name)), ...Object.keys(owed)])].filter(Boolean).slice(0, 80);
@@ -177,6 +178,9 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const subs: string[] = (d.sub_names || (d.subcontractors || []).map((s: any) => s.name) || []).map((s: any) => (typeof s === "string" ? s : s?.name)).filter(Boolean);
   const lines = (f.lines as any[]).filter((l) => filled(kind, l));
   const total = r2(lines.reduce((s, l) => s + lineArea(kind, l), 0));
+  // Khasam (door, window, opening) is its own line and is taken off: the sheet shows work, khasam and what is left.
+  const dedSum = kind === "measure" ? r2(lines.filter(mIsDed).reduce((t, l) => t + mGross(l), 0)) : 0;
+  const workSum = r2(total + dedSum);
   const pieces = kind === "stone" ? lines.reduce((s, l) => s + n0(l.qty), 0) : 0;
   // A subcontractor may have one rate for work on C-channel and another for work fixed on the wall: the m² are kept apart.
   const bySystem0 = (["wall", "channel", ""] as const).map((k) => ({ k, m2: r2(lines.filter((l) => (l.system || "") === k).reduce((t, l) => t + lineArea(kind, l), 0)), n: lines.filter((l) => (l.system || "") === k).length })).filter((g) => g.m2 !== 0);
@@ -191,8 +195,10 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     if (!got.length) throw new Error(data.ask || L("Nothing understood. Say it again, one item at a time.", "لم أفهم. قلها مرة أخرى، بندًا بندًا.", "سمجھ نہیں آیا۔ دوبارہ بولیں، ایک ایک چیز۔"));
     setF((x: any) => ({ ...x, party: x.party || data.party || "", heard: [x.heard, heard].filter(Boolean).join(" | "), lines: [...x.lines.filter((l: any) => filled(kind, l)), ...got] }));
     const sum = r2(got.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
+    const off = kind === "measure" ? r2(got.filter(mIsDed).reduce((t: number, l: any) => t + mGross(l), 0)) : 0, work = r2(sum + off);
     const parts = [
-      kind === "material" ? L(`${got.length} items added.`, `أضيف ${got.length} بنود.`, `${got.length} چیزیں لکھ دیں۔`) : L(`${got.length} lines added, ${money(sum)} square metres.`, `أضيف ${got.length} بنود، ${money(sum)} متر مربع.`, `${got.length} لائنیں لکھ دیں، ${money(sum)} میٹر۔`),
+      off ? L(`${got.length} lines added: work ${money(work)} square metres, khasam ${money(off)} taken off.`, `أضيف ${got.length} بنود: الأعمال ${money(work)} متر مربع، والخصم ${money(off)}.`, `${got.length} لائنیں لکھ دیں: کام ${money(work)} میٹر، خصم ${money(off)} میٹر کم کیا۔`)
+      : kind === "material" ? L(`${got.length} items added.`, `أضيف ${got.length} بنود.`, `${got.length} چیزیں لکھ دیں۔`) : L(`${got.length} lines added, ${money(sum)} square metres.`, `أضيف ${got.length} بنود، ${money(sum)} متر مربع.`, `${got.length} لائنیں لکھ دیں، ${money(sum)} میٹر۔`),
       data.ask ? String(data.ask) : "",
     ].filter(Boolean);
     setMsg(parts.join(" "));
@@ -203,7 +209,11 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     if (/^\s*(pdf|p\.?d\.?f|پی ?ڈی ?ایف|بي ?دي ?اف|share|شیئر|بھیج|send|ارسل|أرسل)[\s\S]{0,40}$/i.test(text.trim()) && lines.length) { stopListening(); setText(""); share(); return; }
     stopListening(); setBusy("read"); setMsg("");
     try {
-      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text, lang, names: subs.slice(0, 60) } });
+      // The same reading as the live sheet: "qisam" → khasam, ishariya → point, and a plain line is read on the phone at once.
+      const said = voiceFix(text, kind === "measure");
+      const quick = kind === "measure" ? quickLine(said) : null;
+      if (quick) { take({ party: "", lines: [quick] }, text); setText(""); setBusy(""); return; }
+      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang, names: subs.slice(0, 60) } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       take(data, text); setText("");
     } catch (e: any) { setMsg(e.message); }
@@ -307,23 +317,26 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       </Card> : null}
       <Card style={{ gap: 12 }}>
         {(f.lines as any[]).map((l, i) => (
-          <View key={i} style={{ gap: 6, paddingTop: i ? 12 : 0, borderTopWidth: i ? 1 : 0, borderColor: c.line }}>
+          <View key={i} style={[{ gap: 6, paddingTop: i ? 12 : 0, borderTopWidth: i ? 1 : 0, borderColor: c.line }, kind === "measure" && mIsDed(l) ? { backgroundColor: c.badSoft, borderRadius: 10, padding: 10, borderTopWidth: 0, marginTop: i ? 4 : 0 } : null]}>
+            {kind === "measure" && mIsDed(l) ? <T bold color={c.bad}>{L("Khasam (deduction): taken off the total", "خصم: يُطرح من المجموع", "خصم: کل میں سے کم ہوگا")}</T> : null}
             <Row wrap style={{ alignItems: "flex-end" }}>
               {kind === "material" ? [F(i, "name", L("Item", "الصنف", "چیز")), F(i, "size", L("Size / type", "المقاس / النوع", "سائز"), 150), F(i, "qty", L("Qty", "الكمية", "تعداد"), 90, true), F(i, "unit", L("Unit", "الوحدة", "یونٹ"), 90)]
                 : kind === "stone" ? [F(i, "place", L("Place", "المكان", "جگہ")), F(i, "l", L("Length cm", "الطول سم", "طول cm"), 100, true), F(i, "w", L("Width cm", "العرض سم", "عرض cm"), 100, true), F(i, "qty", L("Pieces", "العدد", "تعداد"), 90, true)]
-                  : [F(i, "place", L("Place", "المكان", "جگہ")), F(i, "element", L("Column, ceiling, wall…", "عمود، سقف، جدار…", "عمود، سقف، دیوار…"), 150), F(i, "qty", L("Count", "العدد", "تعداد"), 80, true), F(i, "l", L("Length m", "الطول م", "طول m"), 96, true), F(i, "w", L("Width m", "العرض م", "عرض m"), 96, true), F(i, "deduct", L("Deduct m²", "الخصم م²", "خصم m²"), 96, true)]}
+                  : [F(i, "place", L("Place", "المكان", "جگہ")), F(i, "element", L("Column, ceiling, wall…", "عمود، سقف، جدار…", "عمود، سقف، دیوار…"), 150), F(i, "qty", L("Count", "العدد", "تعداد"), 80, true), F(i, "l", L("Length m", "الطول م", "طول m"), 96, true), F(i, "w", L("Width m", "العرض م", "عرض m"), 96, true), ...(n0(l.m2) > 0 || (mIsDed(l) && !n0(l.l) && !n0(l.w)) ? [F(i, "m2", L("Or m²", "أو م²", "یا m²"), 90, true)] : []), ...(n0(l.deduct) > 0 ? [F(i, "deduct", L("Deduct m²", "الخصم م²", "خصم m²"), 96, true)] : [])]}
             </Row>
             <Row wrap>
               {kind !== "measure" ? <View style={{ flex: 1, minWidth: 160 }}>{F(i, "note", L("Note", "ملاحظات", "نوٹ"))}</View> : null}
               {kind === "measure" ? (locked ? <T muted size={13} style={{ minWidth: 90 }}>{l.system === "channel" ? L("On C-channel (steel)", "على القناة (حديد)", "چینل پر (حدید)") : l.system === "wall" ? L("On the wall (plain)", "على الجدار (سادة)", "دیوار پر (سادہ)") : ""}</T>
                 : <View style={{ minWidth: 190 }}><Segmented value={l.system || ""} onChange={(v) => setLine(i, "system", v)} options={[["wall", L("On the wall (plain)", "على الجدار (سادة)", "دیوار پر (سادہ)")], ["channel", L("On C-channel (steel)", "على القناة (حديد)", "چینل پر (حدید)")]]} /></View>) : null}
-              {kind !== "material" ? <T bold style={{ minWidth: 90 }}>{money(lineArea(kind, l))} m²</T> : null}
+              {kind === "measure" && !locked ? <Btn kind="ghost" title={mIsDed(l) ? L("Khasam ✓", "خصم ✓", "خصم ✓") : L("Khasam?", "خصم؟", "خصم؟")} onPress={() => setLine(i, "ded", !mIsDed(l))} /> : null}
+              {kind !== "material" ? <T bold color={kind === "measure" && mIsDed(l) ? c.bad : undefined} style={{ minWidth: 90 }}>{kind === "measure" && mIsDed(l) ? "− " + money(mGross(l)) : money(lineArea(kind, l))} m²</T> : null}
               {kind === "measure" ? (l.photo ? <Photo path={l.photo} size={40} /> : !locked ? <Btn kind="ghost" icon={<Icon name="camera" size={16} color={c.accent} />} title={L("Photo", "صورة", "تصویر")} busy={busy === "photo" + i} onPress={() => photo(i)} /> : null) : null}
               {!locked && f.lines.length > 1 ? <Btn kind="ghost" title="✕" onPress={() => setF((x: any) => ({ ...x, lines: x.lines.filter((_: any, j: number) => j !== i) }))} /> : null}
             </Row>
           </View>))}
         {!locked ? <Btn kind="ghost" icon={<Icon name="plus" size={16} color={c.accent} />} title={L("Add a line", "أضف بندًا", "لائن ڈالیں")} onPress={() => setF((x: any) => ({ ...x, lines: [...x.lines, blank(kind)] }))} /> : null}
         {kind !== "material" ? <Row style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }}><T bold style={{ flex: 1 }}>{L("Total", "المجموع", "کل")}{kind === "stone" ? ` · ${pieces} ${L("pieces", "حبة", "پتھر")}` : ""}</T><T bold size={20}>{money(total)} m²</T></Row> : null}
+        {kind === "measure" && dedSum ? <T size={14} color={c.bad}>{L(`Work ${money(workSum)} m² − khasam ${money(dedSum)} m² = ${money(total)} m²`, `الأعمال ${money(workSum)} م² − الخصم ${money(dedSum)} م² = ${money(total)} م²`, `کام ${money(workSum)} میٹر − خصم ${money(dedSum)} میٹر = ${money(total)} میٹر`)}</T> : null}
         {kind === "measure" && bySystem.some((g) => g.k) ? <T muted size={14}>{bySystem.map((g) => `${g.k === "channel" ? L("On C-channel (steel)", "على القناة (حديد)", "چینل پر (حدید)") : g.k === "wall" ? L("On the wall (plain)", "على الجدار (سادة)", "دیوار پر (سادہ)") : L("Not chosen", "غير محدد", "نہیں چنا")}: ${money(g.m2)} m²`).join("  ·  ")}</T> : null}
       </Card>
       {msg ? <T color={c.warn}>{msg}</T> : null}

@@ -9,7 +9,7 @@ import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
-import { mArea, mGross, mIsDed, mQty, mValid, measureDoc, quickLine } from "../lib/measure";
+import { mArea, mGross, mIsDed, mQty, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { docHTML, makeAndShare } from "../lib/pdf";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
@@ -73,9 +73,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
       tell(L(`Last line removed. Total ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `حذف آخر بند. المجموع ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `آخری لائن ہٹا دی۔ کل ${money(r2(next.reduce((t, l) => t + area(l), 0)))} میٹر۔`)); return;
     }
     // On this page "qisam / قسم" is always the microphone mishearing "khasam / خصم" (deduction): it is put right before reading.
-    const fixed = text.replace(/قسم|کسم|كسم|خسم|قصم|حسم|کسام|خصام|قسام|खसम|कसम|क़िस्म|किस्म|क़सम/g, "خصم").replace(/\b(qisam|kisam|qasam|kasam|qism|khasm|hasam|kasm|kassam|qasim)\b/gi, "khasam")
-      // "3 ishariya 20" is how he says 3.20
-      .replace(/(\d+)\s*(?:ishariya|ishariye|ashariya|asharia|اشاریہ|اشاریے|اعشاریہ|عشاریہ|اشاریا|فاصلة|فاصله|point|پوائنٹ)\s*(\d+)/gi, "$1.$2");
+    const fixed = voiceFix(text);
     // A plain entry is read on the phone at once; only a sentence with a name, a place or anything unclear goes to the server.
     const quick = quickLine(fixed);
     let r: any;
