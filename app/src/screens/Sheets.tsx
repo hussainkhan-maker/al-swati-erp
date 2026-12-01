@@ -29,7 +29,7 @@ const blank = (kind: Kind) => kind === "material" ? { name: "", size: "", qty: "
 const filled = (kind: Kind, l: any) => kind === "material" ? String(l.name || "").trim() : kind === "measure" ? mValid(l) : n0(l.l) > 0 && n0(l.w) > 0;
 
 export default function Sheets() {
-  const { d, lang, role, profile, reload } = useData(); const c = useColors();
+  const { d, lang, vlang, role, profile, reload } = useData(); const c = useColors();
   const [want, setWant] = useState(""), [wBusy, setWBusy] = useState(false), [wMsg, setWMsg] = useState("");
   // Voice first: say it, the app works out which sheet it is, fills it and reads back what it understood.
   const [say, setSay] = useState(""), [sBusy, setSBusy] = useState(false), [sMsg, setSMsg] = useState("");
@@ -65,7 +65,7 @@ export default function Sheets() {
     stopListening(); setSBusy(true); setSMsg("");
     try {
       const names = [...new Set([...(d.sub_names || (d.subcontractors || []).map((x: any) => x.name) || []).map((x: any) => (typeof x === "string" ? x : x?.name)), ...Object.keys(owed)])].filter(Boolean).slice(0, 80);
-      const { data, error } = await supabase.functions.invoke("site", { body: { action: "route", text, lang, projects: (d.projects || []).map((p: any) => p.name), aka: Object.fromEntries((d.projects || []).filter((p: any) => p.site?.aka?.length).map((p: any) => [p.name, p.site.aka])), names } });
+      const { data, error } = await supabase.functions.invoke("site", { body: { action: "route", text, lang: vlang, projects: (d.projects || []).map((p: any) => p.name), aka: Object.fromEntries((d.projects || []).filter((p: any) => p.site?.aka?.length).map((p: any) => [p.name, p.site.aka])), names } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       const r = data as any;
       const hit = (d.projects || []).find((p: any) => r.project && String(p.name).toLowerCase() === String(r.project).toLowerCase())?.id || "";
@@ -170,7 +170,7 @@ export default function Sheets() {
 }
 
 function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: () => void; L: (en: string, ar: string, ur: string) => string; title: string; canReopen: boolean }) {
-  const { d, profile, insert, update, reload, lang } = useData(); const role = profile.role; const c = useColors(); const flows = useFlows();
+  const { d, profile, insert, update, reload, lang, vlang } = useData(); const role = profile.role; const c = useColors(); const flows = useFlows();
   const kind = init.kind as Kind;
   const [f, setF] = useState<any>({ ...init, lines: (init.lines || []).length ? init.lines : [blank(kind)] });
   const [text, setText] = useState(""), [busy, setBusy] = useState(""), [msg, setMsg] = useState(""), [sure, setSure] = useState(false);
@@ -216,7 +216,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const strip = (l: any) => kind === "measure" ? { element: l.element || "", place: l.place || "", qty: mQty(l), l: n0(l.l), w: n0(l.w), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), ...(mIsDed(l) ? { ded: true } : {}), system: l.system || "" }
     : kind === "stone" ? { stone: l.stone || "", place: l.place || "", w: n0(l.w), l: n0(l.l), qty: n0(l.qty), note: l.note || "" } : { name: l.name || "", size: l.size || "", qty: l.qty ?? "", unit: l.unit || "", note: l.note || "" };
   const correct = async (said: string, have: any[]) => {
-    const { data, error } = await supabase.functions.invoke("site", { body: { action: "edit", kind, text: said, lang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80), lines: have.map(strip) } });
+    const { data, error } = await supabase.functions.invoke("site", { body: { action: "edit", kind, text: said, lang: vlang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80), lines: have.map(strip) } });
     if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
     const r = applyEdits(have, (data as any).ops || [], kind, (l: any) => ({ ...blank(kind), ...l }));
     r.lines = r.lines.map((l: any) => (kind === "measure" ? { ...l, element: elemWord(l.element, lang) } : l)).filter((l: any) => filled(kind, l));
@@ -240,7 +240,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       if (have.length && EDIT_SAID.test(said)) { await correct(said, have); setText(""); setBusy(""); return; }
       const quick = kind === "measure" ? quickLine(said) : null;
       if (quick) { take({ party: "", lines: [quick] }, text); setText(""); setBusy(""); return; }
-      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80) } });
+      const { data, error } = await supabase.functions.invoke("site", { body: { kind, text: said, lang: vlang, names: (kind === "measure" ? subHeard(d, subs) : subs).slice(0, 80) } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       take(data, text); setText("");
     } catch (e: any) { setMsg(e.message); }

@@ -56,7 +56,7 @@ const workUnit = (u: any, said: string) => {
 const MEASURING = /(\d+(?:[.,]\d+)?\s*(?:by|x|×|\*|ضرب|في|فی|into|guna|گنا)\s*\d)|پیمائش|paimaish|pemaish|pimaish|قياس|قیاس|ناپ|\bnaap\b|طول|عرض|\btool\b|\bard\b|lambai|chorai|لمبائی|چوڑائی|khasam|خصم|meter\s*(kr|kar|karna|krna|shuru|start)|میٹر\s*(کر|شروع)|ميتر\s*(كر|شروع)|ابدأ القياس|मीटर\s*कर|पैमाइश|खसम/i;
 // ───────────────────────── speak / type an entry ─────────────────────────
 function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; open: Open }) {
-  const { t, lang, d, role, insert, profile, reload } = useData(); const c = useColors();
+  const { t, lang, vlang, d, role, insert, profile, reload } = useData(); const c = useColors();
   const [text, setText] = useState(init?.text || "");
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [o, setO] = useState<any>(null), [parsed, setParsed] = useState<any>(null), [mrn, setMrn] = useState<Doc | null>(null);
@@ -75,12 +75,12 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
       // The fast site reader (it knows the team's words and each project's nicknames); the older reader is the fallback.
       const ctx = { projects: projects.map((p: any) => ({ id: p.id, name: p.site?.aka?.length ? `${p.name} (the team also calls it: ${p.site.aka.join(", ")})` : p.name, company: p.company })), subcontractors: subNames(d), companies: companiesOf(d), today: new Date().toISOString().slice(0, 10) };
       let a: any;
-      try { const { data, error } = await supabase.functions.invoke("site", { body: { action: "parse", text, lang, context: ctx } }); if (error || (data as any)?.error || !(data as any)?.intent) throw new Error("fallback"); a = data; }
-      catch { a = await ai("parse", { text, lang, context: ctx }); }
+      try { const { data, error } = await supabase.functions.invoke("site", { body: { action: "parse", text, lang: vlang, context: ctx } }); if (error || (data as any)?.error || !(data as any)?.intent) throw new Error("fallback"); a = data; }
+      catch { a = await ai("parse", { text, lang: vlang, context: ctx }); }
       // A nickname he used for a project is remembered by itself, so nobody has to teach the app each name.
       if (a.alias && a.project_id) supabase.functions.invoke("site", { body: { action: "alias", project_id: a.project_id, alias: a.alias } }).then(() => reload(["projects"])).catch(() => {});
       setParsed(a);
-      if (a.heard && role !== "admin") say(a.heard, { language: speechLang(lang) });
+      if (a.heard && role !== "admin") say(a.heard, { language: speechLang(vlang) });
       if (a.intent === "purchase") { onClose(); setTimeout(() => open("purchase", { voice: a, text }), 350); return; }
       if (a.intent === "statement") { onClose(); setTimeout(() => open("statement", a.statement || {}), 350); return; }
       if (a.intent === "mrn") {
@@ -180,7 +180,7 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
       </>; })()}
 
       {o && <Card>
-        {parsed?.heard ? <Row wrap><T size={16} style={{ flex: 1 }}>“{parsed.heard}”</T><Btn kind="ghost" title={t("readBack")} onPress={() => say(parsed.heard, { language: speechLang(lang) })} /></Row> : null}
+        {parsed?.heard ? <Row wrap><T size={16} style={{ flex: 1 }}>“{parsed.heard}”</T><Btn kind="ghost" title={t("readBack")} onPress={() => say(parsed.heard, { language: speechLang(vlang) })} /></Row> : null}
         {o.intent === "expense" && <Select label="Type of expense *" value="small" options={[{ value: "small", label: "Small expense (no photo): transport, food, tools…" }, { value: "material", label: "Material purchase (invoice photo)" }]}
           onChange={(v) => { if (v === "material") { const pid = o.project_id; onClose(); setTimeout(() => open("purchase", { voice: { project_id: pid } }), 350); } }} />}
         {(parsed?.questions || []).filter(Boolean).map((qq: string, i: number) => <Card key={i} style={{ backgroundColor: c.warnSoft, borderColor: c.warnSoft }}><T color={c.warn}>{t("question")}: {qq}</T></Card>)}
@@ -391,19 +391,23 @@ function StatementSheet({ init, onClose }: { init?: any; onClose: () => void }) 
 // ───────────────────────── personal AI assistant (every account) ─────────────────────────
 // Opened from the AI button on every page: it knows which page you are on, and checks entries for mistakes.
 function AskSheet({ init, onClose }: { init?: any; onClose: () => void }) {
-  const { t, d, role, lang } = useData(); const c = useColors();
+  const { t, d, role, lang, vlang } = useData(); const c = useColors();
   const [q, setQ] = useState(""), [a, setA] = useState(""), [busy, setBusy] = useState(false), [free, setFree] = useState(false);
   const page = init?.page || "";
   const W = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
   const quick = page ? [W("What do I do on this page, step by step?", "ماذا أفعل في هذه الصفحة خطوة بخطوة؟", "اس صفحے پر قدم بہ قدم کیا کروں؟"),
     W("Check my latest entries for mistakes and tell me what to correct", "راجع آخر إدخالاتي وقل لي ما الذي يجب تصحيحه", "میری تازہ اینٹریاں چیک کرو، کیا غلط ہے اور کیسے ٹھیک کروں"),
     W("What should I do next?", "ما الخطوة التالية؟", "اب اگلا کام کیا ہے؟")] : [];
+  // The assistant answers in the talking language (Abu: Urdu, whatever mix he speaks), and says one thing clearly.
+  const TALK: Record<string, string> = { ur: "[Answer in simple Urdu, in Urdu script, whatever languages the question mixes (Urdu, Pashto, Arabic, English). Short: the answer first, one thing at a time.] ", ar: "[Answer in simple Arabic. Short: the answer first, one thing at a time.] ", en: "[Answer in simple English. Short: the answer first, one thing at a time.] " };
+  /** Read aloud: the first two sentences, without list marks or symbols, so it is heard clearly. The full answer stays on screen. */
+  const spoken = (x: string) => String(x || "").replace(/[*#_`>|]/g, " ").replace(/^\s*\d+[.)]\s*/gm, "").split(/(?<=[.!?۔؟])\s+|\n+/).map((p) => p.trim()).filter(Boolean).slice(0, 2).join(" ").slice(0, 260);
   const ask = async (asked?: string) => {
     const qq = (asked ?? q).trim(); if (!qq) return; if (asked) setQ(asked); setBusy(true); setA(""); setFree(false);
     // 1) Token saver: simple money / m² questions are answered from the app's own numbers, with no AI call.
     if (!quick.includes(qq)) {
       const local = localAnswer(d, qq, lang);
-      if (local) { setA(local.text); setFree(true); setBusy(false); if (role !== "admin") say(local.text, { language: speechLang(lang) }); return; }
+      if (local) { setA(local.text); setFree(true); setBusy(false); if (role !== "admin") say(spoken(local.text), { language: speechLang(vlang) }); return; }
     }
     // 2) Otherwise send the AI only what the question needs (one project's entries, not everything).
     const pr = mentionedProject(d, qq), inP = (x: any) => !pr || x.project_id === pr.id || (x.split || []).some((s: any) => s.project_id === pr.id);
@@ -420,7 +424,7 @@ function AskSheet({ init, onClose }: { init?: any; onClose: () => void }) {
     if (d.inquiries && about(/quer|rfq|enquir|inquir|استفسار|کوئری|client/)) data.queries = d.inquiries.slice(0, 40).map((x: any) => ({ ref: x.ref, subject: x.subject, status: x.status, deadline: x.deadline }));
     if (d.supplier_requests && about(/supplier|مورد|سپلائر/)) data.supplier_requests = d.supplier_requests.slice(0, 40).map((x: any) => ({ supplier: (d.suppliers || []).find((s: any) => s.id === x.supplier_id)?.name, status: x.status, sent: x.sent_at }));
     const question = page ? `[The person is on the "${page}" page of the app. Explain how to use that page, point out entries that look wrong (missing project, wrong amount, VAT, duplicate, unknown subcontractor) and say exactly how to correct them.] ${qq}` : qq;
-    try { const r = await ai("ask", { question, data }); setA(r.text); if (role !== "admin") say(r.text, { language: speechLang(lang) }); }
+    try { const r = await ai("ask", { question: TALK[vlang] + question, data }); setA(r.text); if (role !== "admin") say(spoken(r.text), { language: speechLang(vlang) }); }
     catch (e: any) { setA(/401|ANTHROPIC|api key/i.test(e.message) ? W("The assistant is not available right now. Please tell the owner.", "المساعد غير متاح الآن. أخبر المالك.", "مددگار ابھی دستیاب نہیں۔ مالک کو بتائیں۔") : e.message); } finally { setBusy(false); }
   };
   return (

@@ -14,7 +14,7 @@ import { Btn, Icon, Row, Sheet, T, useColors } from "../ui";
 export const TEACH_WORDS = ["عمود", "سقف", "جدار", "جدار مستقيم", "كمرة", "باب", "شباك", "درج", "خصم", "خصم باب", "خصم شباك", "طول", "عرض", "متر مربع", "حديد", "سادة", "ديكور", "3 اشاریہ 20", "0 اشاریہ 60", "3 ضرب 3", "طول 4 عرض 2", "زر", "المجدية", "الدرعية", "حجر أبيض", "حجر أصفر", "أبو شرطة", "مجلي", "مسمفر", "غلط", "بس", "زاوية", "غراء"];
 
 export function TeachSheet({ onClose }: { onClose: () => void }) {
-  const { d, lang } = useData(); const c = useColors();
+  const { d, lang, vlang } = useData(); const c = useColors();
   const L = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
   const saved = (d.preferences || []).find((p: any) => p.key === "teach_words")?.value?.list;
   const words: string[] = Array.isArray(saved) && saved.length ? saved : TEACH_WORDS;
@@ -22,7 +22,7 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
   const held = useRef(false), buf = useRef(""), partial = useRef(""), kept = useRef(""), at = useRef(0), idx = useRef(0); idx.current = i;
   const word = words[i];
 
-  const start = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(lang), interimResults: true, continuous: true } as any); setOn(true); } catch { /* already listening */ } };
+  const start = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true } as any); setOn(true); } catch { /* already listening */ } };
   const keep = async () => {
     const heard = (buf.current + " " + partial.current).trim(); buf.current = ""; partial.current = ""; kept.current = ""; setHearing("");
     if (!heard) return;

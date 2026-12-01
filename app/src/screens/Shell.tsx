@@ -8,6 +8,8 @@ import { useFlows } from "../components/Flows";
 import { useData } from "../lib/data";
 import { startTracking } from "../lib/location";
 import { supabase } from "../lib/supabase";
+import { lacksVoice, openVoiceSettings } from "../lib/talk";
+import { speechLang } from "../lib/i18n";
 import { useAutopilot } from "../lib/pipeline";
 import { priceHint } from "./Quotes";
 import Svg, { Path } from "react-native-svg";
@@ -94,6 +96,9 @@ export default function Shell() {
   const { role, online, pending, failed, dropFailed, t } = useData(); const c = useColors(); const { row } = useDir();
   const { lang, profile, d } = useData();
   const newer = useNewerApp();
+  // The phone has no voice for the language the app talks in (often: no Urdu voice): say how to add it, once a session.
+  const { vlang } = useData(); const [noVoice, setNoVoice] = useState(false);
+  useEffect(() => { if (role !== "admin") lacksVoice(speechLang(vlang)).then(setNoVoice, () => {}); }, [vlang]);
   const inboxN = role === "admin" ? ((d.agent_inbox || []) as any[]).filter((x) => x.kind !== "request" && x.status === "waiting").length : 0;
   useAutopilot(priceHint); // reads new client queries and drafts their quotations by itself
   const ABU_LABELS: Record<string, [string, string, string]> = { home: ["الرئيسية", "ہوم", "Home"], money: ["الحسابات", "حسابات", "Accounts"], vat: ["الضريبة", "VAT", "VAT"], sheets: ["الطلبات والقياس", "آرڈر / پیمائش", "Orders"], suppliers: ["الموردون", "سپلائرز", "Suppliers"], quotes: ["العروض", "کوٹیشن", "Quotes"] };
@@ -238,6 +243,7 @@ export default function Shell() {
             </View>
           </SafeAreaView>
         )}
+        {noVoice ? <SafeAreaView edges={["top"]} style={{ backgroundColor: c.warnSoft }}><Pressable onPress={() => { openVoiceSettings(); setNoVoice(false); }} style={{ padding: 12 }}><Text style={{ color: c.warn, fontWeight: "700", fontSize: 15 }}>{vlang === "ar" ? "لا يوجد صوت عربي في الهاتف. اضغط هنا ← Google ← تثبيت بيانات الصوت ← العربية." : vlang === "en" ? "This phone has no voice for English. Tap here → Google → Install voice data." : "فون میں اردو آواز نہیں ہے، اس لیے ایپ صاف نہیں بول سکتی۔ یہاں دبائیں ← Google ← Install voice data ← اردو ڈاؤن لوڈ کریں۔"}</Text></Pressable></SafeAreaView> : null}
         {newer ? <SafeAreaView edges={["top"]} style={{ backgroundColor: c.accentSoft }}><Pressable onPress={() => Linking.openURL(APK_LATEST)} style={{ padding: 12 }}><Text style={{ color: c.accent, fontWeight: "700", fontSize: 16 }}>{lang === "ar" ? "نسخة جديدة من التطبيق جاهزة. اضغط هنا للتحميل ثم التثبيت." : lang === "ur" ? "ایپ کا نیا ورژن تیار ہے۔ ڈاؤن لوڈ کے لیے یہاں دبائیں، پھر انسٹال کریں۔" : "A new version of the app is ready. Tap here to download, then install."}</Text></Pressable></SafeAreaView> : null}
         {sub && !wide && <SafeAreaView edges={["top"]}><Pressable onPress={() => setSub(null)} style={{ padding: 14, flexDirection: row }}><Text style={{ color: c.accent, fontSize: 17, fontWeight: "700" }}>‹ {lang === "ar" ? "رجوع" : lang === "ur" ? "واپس" : "Back"}</Text></Pressable></SafeAreaView>}
         {topbar}

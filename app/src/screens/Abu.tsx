@@ -27,7 +27,9 @@ export function LanguageSwitch() {
 }
 
 export function Home({ go }: { go: (k: string) => void }) {
-  const { d, profile, lang } = useData(); const flows = useFlows(); const W = useAbuWords();
+  const { d, profile, lang, vlang } = useData(); const flows = useFlows(); const W = useAbuWords();
+  // Spoken to Abu in his talking language (Urdu), though his screens are Arabic.
+  const V = (ar: string, ur: string, en: string) => (vlang === "ar" ? ar : vlang === "en" ? en : ur);
   const month = new Date().toISOString().slice(0, 7);
   const spent = active(d.txns).filter((x: any) => ["purchase", "expense"].includes(x.type) && String(x.created_at).startsWith(month)).reduce((s: number, x: any) => s + Number(x.total ?? x.amount ?? 0), 0);
   const vat = (d.vat_by_company || []).reduce((s: number, x: any) => s + Number(x.vat), 0);
@@ -44,12 +46,12 @@ export function Home({ go }: { go: (k: string) => void }) {
         const sum = (types: string[]) => Math.round(t.filter((x: any) => types.includes(x.type)).reduce((s: number, x: any) => s + Number(x.total ?? x.amount ?? x.gross ?? 0), 0));
         const m2 = Math.round(active(d.progress || []).filter((p: any) => Date.parse(p.created_at) > week).reduce((s: number, p: any) => s + Number(p.qty || p.sqm || 0), 0));
         const parts = [
-          W(`اليوم دخل ${sum(["income"])} ريال، وصرفنا ${sum(["purchase", "expense", "subpay"])} ريال.`, `آج ${sum(["income"])} ریال آئے، اور ${sum(["purchase", "expense", "subpay"])} ریال خرچ ہوئے۔`, `Today ${sum(["income"])} riyals came in and ${sum(["purchase", "expense", "subpay"])} riyals went out.`),
-          W(`مصروفات هذا الشهر ${Math.round(spent)} ريال.`, `اس مہینے کا خرچہ ${Math.round(spent)} ریال ہے۔`, `This month's spending is ${Math.round(spent)} riyals.`),
-          W(`هذا الأسبوع تم تركيب ${m2} متر مربع.`, `اس ہفتے ${m2} مربع میٹر کام ہوا۔`, `This week ${m2} square meters were installed.`),
-          review ? W(`لديك ${review} عرض سعر للمراجعة.`, `آپ کے پاس ${review} کوٹیشن دیکھنے کے لیے ہیں۔`, `You have ${review} quotations to review.`) : "",
+          V(`اليوم دخل ${sum(["income"])} ريال، وصرفنا ${sum(["purchase", "expense", "subpay"])} ريال.`, `آج ${sum(["income"])} ریال آئے، اور ${sum(["purchase", "expense", "subpay"])} ریال خرچ ہوئے۔`, `Today ${sum(["income"])} riyals came in and ${sum(["purchase", "expense", "subpay"])} riyals went out.`),
+          V(`مصروفات هذا الشهر ${Math.round(spent)} ريال.`, `اس مہینے کا خرچہ ${Math.round(spent)} ریال ہے۔`, `This month's spending is ${Math.round(spent)} riyals.`),
+          V(`هذا الأسبوع تم تركيب ${m2} متر مربع.`, `اس ہفتے ${m2} مربع میٹر کام ہوا۔`, `This week ${m2} square meters were installed.`),
+          review ? V(`لديك ${review} عرض سعر للمراجعة.`, `آپ کے پاس ${review} کوٹیشن دیکھنے کے لیے ہیں۔`, `You have ${review} quotations to review.`) : "",
         ].filter(Boolean).join(" ");
-        say(parts, { language: lang === "ar" ? "ar-SA" : lang === "en" ? "en-US" : "ur-PK", rate: 0.9 });
+        say(parts, { language: vlang === "ar" ? "ar-SA" : vlang === "en" ? "en-US" : "ur-PK", rate: 0.9 });
       }} />
       <Tile accent icon="mic" title={W("اضغط وتكلم", "دبائیں اور بولیں", "Tap and speak")} sub={W("تكلم بالأردو · سأتأكد معك قبل الحفظ", "اردو میں بولیں · محفوظ کرنے سے پہلے میں پوچھوں گا", "Speak in Urdu · I confirm before saving")} onPress={() => flows("speak")} />
       <View style={{ flexDirection: "row-reverse", flexWrap: "wrap", gap: 12 }}>

@@ -9,7 +9,7 @@ import { hush, isSpeaking, stopListening } from "../lib/talk";
 import { Field, Icon, T, useColors } from "../ui";
 
 export function Voice({ value, onChange, hints = [], placeholder, onDone }: { value: string; onChange: (v: string) => void; hints?: string[]; placeholder?: string; onDone?: () => void }) {
-  const { t, lang } = useData(); const c = useColors();
+  const { t, lang, vlang } = useData(); const c = useColors();
   const [on, setOn] = useState(false), [err, setErr] = useState("");
   const base = useRef(""), kept = useRef(""), starting = useRef(0), held = useRef(false), pressedAt = useRef(0), fire = useRef(false), heard = useRef(false);
   // When he lets go, what he said is acted on at once: no second button to press.
@@ -43,7 +43,7 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
   // The page is closed (cancel, save, back): the microphone is let go, so the next page can use it.
   useEffect(() => () => { held.current = false; stopListening(); }, []);
 
-  const go = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(lang), interimResults: true, continuous: true, contextualStrings: hints.slice(0, 100) } as any); setOn(true); } catch { /* already listening */ } };
+  const go = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true, contextualStrings: hints.slice(0, 100) } as any); setOn(true); } catch { /* already listening */ } };
   // Hold to talk: listening starts when the button is pressed and stops the moment it is let go.
   const pressIn = async () => {
     held.current = true; pressedAt.current = Date.now(); setErr(""); hush(); // the person wants to speak: the app stops talking at once

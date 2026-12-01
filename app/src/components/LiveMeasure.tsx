@@ -30,7 +30,8 @@ const P = { bg: "#FFFFFF", ink: "#000000", soft: "#3C3C3C", line: "#BDBDBD", hea
 const CELL: any = { paddingVertical: 8, paddingHorizontal: 6, justifyContent: "center", borderLeftWidth: 1 };
 
 export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void }) {
-  const { d, lang, role, profile, insert, update, reload } = useData(); const c = useColors();
+  // A talking screen: it listens, answers and writes its messages in the talking language (Abu: Urdu).
+  const { d, vlang: lang, role, profile, insert, update, reload } = useData(); const c = useColors();
   const L = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
   const projects = (d.projects || []).filter((p: any) => p.status !== "closed");
   const subs: string[] = (d.sub_names || (d.subcontractors || []).map((s: any) => s.name) || []).map((s: any) => (typeof s === "string" ? s : s?.name)).filter(Boolean);

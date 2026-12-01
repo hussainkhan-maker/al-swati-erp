@@ -18,7 +18,7 @@ import { uploadFile } from "./files";
 import { supabase } from "./supabase";
 
 export type Role = "admin" | "abu" | "engineer" | "supervisor";
-export type Profile = { id: string; name: string; role: Role; lang: Lang; phone?: string; active: boolean };
+export type Profile = { id: string; name: string; role: Role; lang: Lang; voice_lang?: Lang | null; phone?: string; active: boolean };
 
 /** A subcontractor's name as the team reads it: in Arabic when the Arabic name is written, else as it was entered. */
 export const subAr = (d: any, name: any) => { const n = String(name || "").trim(); if (!n) return ""; const k = n.toLowerCase(); const hit = [...(d?.sub_ar || []), ...(d?.subcontractors || [])].find((x: any) => String(x?.name || "").trim().toLowerCase() === k); return String(hit?.name_ar || "").trim() || n; };
@@ -68,7 +68,7 @@ type Job = { id: string; table: string; row: any; file?: FileSpec; at: number };
 const OUTBOX = "outbox:v1", FAILED = "outbox:failed:v1";
 
 type Ctx = {
-  profile: Profile; role: Role; lang: Lang; rtl: boolean; t: (k: string) => string;
+  profile: Profile; role: Role; lang: Lang; /** the language the app listens and talks in (Abu: Urdu, though his screens are Arabic) */ vlang: Lang; rtl: boolean; t: (k: string) => string;
   d: Record<string, any[]>; online: boolean; pending: number; failed: Job[];
   insert: (table: string, row: any, file?: FileSpec) => Promise<{ queued?: boolean; data?: any }>;
   update: (table: string, id: string, patch: any) => Promise<void>;
@@ -186,7 +186,7 @@ export function DataProvider({ profile, children }: { profile: Profile; children
   const dropFailed = async (id: string) => { await writeBox(FAILED, (await readBox(FAILED)).filter((j) => j.id !== id)); refreshCounts(); };
 
   const v = useMemo<Ctx>(() => ({
-    profile, role: profile.role, lang, rtl: isRTL(lang), t: makeT(lang), d, online, pending, failed, insert, update, reload, setLang, dropFailed,
+    profile, role: profile.role, lang, vlang: (profile.voice_lang as Lang) || lang, rtl: isRTL(lang), t: makeT(lang), d, online, pending, failed, insert, update, reload, setLang, dropFailed,
   }), [profile, lang, d, online, pending, failed]);
   return <C.Provider value={v}>{children}</C.Provider>;
 }
