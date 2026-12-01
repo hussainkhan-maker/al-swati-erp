@@ -33,20 +33,22 @@ function Main() {
   };
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data }) => {
-      // Abu and supervisors stay signed in until they sign out themselves: the phone's own PIN or fingerprint opens the app.
-      // (The server says who that is; for them, opening the app counts as being signed in.) Everyone else signs in again
-      // after 7 days, and the database and the AI refuse older sign-ins anyway.
+      // The owner, Abu and supervisors stay signed in until they sign out themselves (the owner's choice, 1 Dec 2026): the
+      // phone's own PIN or fingerprint opens the app. (The server says who that is; for them, opening the app counts as
+      // being signed in.) Anyone else signs in again after 7 days, and the database and the AI refuse older sign-ins anyway.
       let stays = false;
       if (data.session) { try { const { data: ok } = await supabase.rpc("touch_sign_in"); stays = ok === true; } catch { /* offline: decided below */ } }
       const at = Date.parse(data.session?.user.last_sign_in_at || "");
       if (data.session && !stays && at && at < Date.now() - 7 * 864e5) {
         const { data: pr } = await supabase.from("profiles").select("role").eq("id", data.session.user.id).maybeSingle();
-        if (!pr || !["abu", "supervisor"].includes((pr as any).role)) { setProblem("For safety, please sign in again (every 7 days)."); supabase.auth.signOut({ scope: "local" }); return; }
+        if (!pr || !["admin", "abu", "supervisor"].includes((pr as any).role)) { setProblem("For safety, please sign in again (every 7 days)."); supabase.auth.signOut({ scope: "local" }); return; }
       }
       setMustSet(!!data.session?.user.user_metadata?.temp_password); load(data.session?.user.id);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => { setMustSet(!!s?.user.user_metadata?.temp_password); load(s?.user.id); });
-    return () => sub.subscription.unsubscribe();
+    // A laptop left open for days: the sign-in is kept fresh, so the AI never asks to sign in again.
+    const keep = setInterval(() => { supabase.rpc("touch_sign_in").then(() => {}, () => {}); }, 6 * 3600e3);
+    return () => { sub.subscription.unsubscribe(); clearInterval(keep); };
   }, []);
 
   return (
