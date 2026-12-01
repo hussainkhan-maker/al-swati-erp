@@ -13,6 +13,9 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # The app is told its own build number, so it can show "new version ready" when a newer one is published.
+    env:
+      EXPO_PUBLIC_BUILD: ${{ github.run_number }}
     defaults:
       run:
         working-directory: app

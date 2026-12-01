@@ -2,7 +2,7 @@
 import * as LocalAuthentication from "expo-local-authentication";
 import { Platform } from "react-native";
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, AppState, BackHandler, Easing, Pressable, ScrollView, Text, View } from "react-native";
+import { Animated, AppState, BackHandler, Easing, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFlows } from "../components/Flows";
 import { useData } from "../lib/data";
@@ -76,9 +76,24 @@ const SUB_LABEL: Record<string, string> = { money: "Entries", sheets: "Orders & 
 const SUB_ICON: Record<string, string> = { money: "cash", sheets: "ruler", rfis: "inbox", growth: "spark", projects: "folder", suppliers: "truck", prices: "tag", agents: "spark", people: "people", team: "pin", audit: "log" };
 const SUBS: Record<string, React.ComponentType<any>> = { money: Admin.Money, sheets: Sheets, rfis: RFIs, growth: Growth, projects: Admin.Projects, suppliers: Suppliers, prices: Prices, agents: Agents, people: Admin.People, team: Admin.Team, audit: Admin.Audit };
 
+// The phone app knows which build it is; when a newer one is on the download page it says so at the top, and one tap
+// downloads it. This link always gives the newest version, so nobody needs a new link again.
+const BUILD = Number(process.env.EXPO_PUBLIC_BUILD || 0);
+export const APK_LATEST = "https://github.com/hussainkhan-maker/al-swati-erp/releases/latest/download/AL-Swati.apk";
+function useNewerApp() {
+  const [newer, setNewer] = useState("");
+  useEffect(() => {
+    if (Platform.OS !== "android" || !BUILD) return;
+    const check = () => fetch("https://api.github.com/repos/hussainkhan-maker/al-swati-erp/releases/latest").then((r) => (r.ok ? r.json() : null)).then((j) => { const n = Number(String(j?.tag_name || "").split(".").pop()); if (n > BUILD) setNewer(String(j.tag_name)); }).catch(() => {});
+    check(); const s = AppState.addEventListener("change", (st) => { if (st === "active") check(); }); return () => s.remove();
+  }, []);
+  return newer;
+}
+
 export default function Shell() {
   const { role, online, pending, failed, dropFailed, t } = useData(); const c = useColors(); const { row } = useDir();
   const { lang, profile, d } = useData();
+  const newer = useNewerApp();
   const inboxN = role === "admin" ? ((d.agent_inbox || []) as any[]).filter((x) => x.kind !== "request" && x.status === "waiting").length : 0;
   useAutopilot(priceHint); // reads new client queries and drafts their quotations by itself
   const ABU_LABELS: Record<string, [string, string, string]> = { home: ["الرئيسية", "ہوم", "Home"], money: ["الحسابات", "حسابات", "Accounts"], vat: ["الضريبة", "VAT", "VAT"], sheets: ["الطلبات والقياس", "آرڈر / پیمائش", "Orders"], suppliers: ["الموردون", "سپلائرز", "Suppliers"], quotes: ["العروض", "کوٹیشن", "Quotes"] };
@@ -224,6 +239,7 @@ export default function Shell() {
             </View>
           </SafeAreaView>
         )}
+        {newer ? <SafeAreaView edges={["top"]} style={{ backgroundColor: c.accentSoft }}><Pressable onPress={() => Linking.openURL(APK_LATEST)} style={{ padding: 12 }}><Text style={{ color: c.accent, fontWeight: "700", fontSize: 16 }}>{lang === "ar" ? "نسخة جديدة من التطبيق جاهزة. اضغط هنا للتحميل ثم التثبيت." : lang === "ur" ? "ایپ کا نیا ورژن تیار ہے۔ ڈاؤن لوڈ کے لیے یہاں دبائیں، پھر انسٹال کریں۔" : "A new version of the app is ready. Tap here to download, then install."}</Text></Pressable></SafeAreaView> : null}
         {sub && !wide && <SafeAreaView edges={["top"]}><Pressable onPress={() => setSub(null)} style={{ padding: 14, flexDirection: row }}><Text style={{ color: c.accent, fontSize: 17, fontWeight: "700" }}>‹ {lang === "ar" ? "رجوع" : lang === "ur" ? "واپس" : "Back"}</Text></Pressable></SafeAreaView>}
         {topbar}
         {/* Each page fades up as it opens. */}
