@@ -17,7 +17,7 @@ import { Btn, Card, Checks, Field, Icon, Photo, Pill, Row, Select, Sheet, T, Tab
 import { LiveMeasure } from "./LiveMeasure";
 import { TeachSheet } from "./Teach";
 import { SheetFromVoice } from "../screens/Sheets";
-import { namesItem } from "../lib/measure";
+import { digitsOf, namesItem } from "../lib/measure";
 import { Voice } from "./Voice";
 
 type Open = (kind: "speak" | "purchase" | "statement" | "ask" | "live" | "teach" | "sheet", init?: any) => void;
@@ -69,8 +69,12 @@ export function pageFor(t: string) {
   if (MEASURE_SAID.test(t) || (namesItem(t) && !STONE_SAID.test(t))) return "measure";
   if (STONE_SAID.test(t)) return "stone";
   if (ACCESSORY_SAID.test(t)) return "material";
-  // A bare size with no word: "30 by 60" (both 10 or more, so centimetres) is a stone size; "3.2 by 0.6" is a measurement.
-  const m = t.match(/(\d+(?:\.\d+)?)\s*(?:by|x|×|\*|ضرب|في|فی)\s*(\d+(?:\.\d+)?)/i);
+  // Only numbers, no word: "30 60", "30 by 60", "تیس ساٹھ" (all 10 or more, so centimetres) is a stone size;
+  // "3.20 0.60" or "3 by 2" (small, so metres) is a measurement.
+  const plain = digitsOf(t), nums = (plain.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+  const onlyNumbers = !plain.replace(/\d+(?:\.\d+)?|by|x|×|\*|ضرب|في|فی|اور|aur|and|ke|کے|ka|کا|[\s.,،۔-]/gi, "").trim();
+  if (nums.length >= 2 && onlyNumbers) return nums.every((n) => n >= 10) ? "stone" : "measure";
+  const m = plain.match(/(\d+(?:\.\d+)?)\s*(?:by|x|×|\*|ضرب|في|فی)\s*(\d+(?:\.\d+)?)/i);
   if (m && Number(m[1]) >= 10 && Number(m[2]) >= 10) return "stone";
   return MEASURING.test(t) ? "measure" : "";
 }

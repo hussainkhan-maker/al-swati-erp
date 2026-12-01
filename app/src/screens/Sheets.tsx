@@ -10,7 +10,7 @@ import { Voice } from "../components/Voice";
 import { pname, subAr, subHeard, subKey, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
-import { applyEdits, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
+import { applyEdits, digitsOf, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
 import { Doc, makeAndShare } from "../lib/pdf";
 import { materialPaper, measurePaper, paperHTML, stonePaper } from "../lib/paper";
 import { supabase } from "../lib/supabase";
@@ -253,6 +253,17 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
       // The same reading as the live sheet: "qisam" → khasam, ishariya → point, and a plain line is read on the phone at once.
       const said = voiceFix(text, kind === "measure");
       const have = (f.lines as any[]).filter((l) => filled(kind, l));
+      // The answer to "how many pieces?": just a number ("10", "das pathar") goes on the last size that has no count yet.
+      const one = digitsOf(said).match(/^\D{0,3}?(\d+)\s*(?:pathar|patthar|پتھر|پتهر|حبة|حبه|habba|pieces?|pcs|عدد|دانے|دانہ|نگ)?\s*[.۔]?\s*$/i);
+      const open1 = kind === "stone" ? [...have].reverse().find((l) => !(n0(l.qty) > 0)) : null;
+      if (one && open1) {
+        prev.current = f.lines;
+        const next = (f.lines as any[]).map((l) => (l === open1 ? { ...l, qty: Number(one[1]) } : l));
+        setF((x: any) => ({ ...x, lines: next, heard: [x.heard, text].filter(Boolean).join(" | ") }));
+        const tot = r2(next.filter((l: any) => filled(kind, l)).reduce((t: number, l: any) => t + lineArea(kind, l), 0));
+        setMsg(SAY(`${open1.w}×${open1.l}: ${one[1]} pieces. Total ${money(tot)} m².`, `${open1.w}×${open1.l}: ${one[1]} حبة. المجموع ${money(tot)} م².`, `${open1.w}×${open1.l}: ${one[1]} پتھر۔ کل ${money(tot)} میٹر۔`));
+        setText(""); setBusy(""); return;
+      }
       if (have.length && EDIT_SAID.test(said)) { await correct(said, have); setText(""); setBusy(""); return; }
       const quick = kind === "measure" ? quickLine(said) : null;
       if (quick) { take({ party: "", lines: [quick] }, text); setText(""); setBusy(""); return; }

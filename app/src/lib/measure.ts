@@ -153,3 +153,5 @@ export function applyEdits(rows: any[], ops: any[], kind: string, make: (l: any)
 }
 /** The sentence names a measured item or a deduction ("khasam hata do", "amood wala hata do"), so it is about one row. */
 export const namesItem = (t: string) => /khasam|خصم|खसम|qisam|قسم|کسم/i.test(t) || NAMES.some(([re]) => re.test(t));
+/** Number words written as digits, word by word ("تیس ساٹھ" → "30 60", "das pathar" → "10 pathar"); everything else is kept. */
+export const digitsOf = (t: string) => asciiDigits(t).split(/(\s+)/).map((w) => (/\s/.test(w) ? w : asNum(w) || w)).join("");
