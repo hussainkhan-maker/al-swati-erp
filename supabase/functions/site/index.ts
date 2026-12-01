@@ -14,14 +14,20 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const KEY = Deno.env.get("ANTHROPIC_API_KEY")!;
 const db = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const MODEL = Deno.env.get("AI_MODEL_SITE") ?? "claude-sonnet-5-5";
-// Short notes are read by the small, fast model first (the person is standing on site waiting); the bigger one only if it fails.
-const FAST = Deno.env.get("AI_MODEL_SITE_FAST") ?? "claude-haiku-5-5";
+// Notes are read by the stronger model (the owner's choice, 1 Dec 2026: understand more, still answer in seconds, with
+// thinking switched off); the small fast one only if it fails.
+const SMART = Deno.env.get("AI_MODEL_SITE_SMART") ?? "claude-sonnet-5-5";
+const BRAIN = [SMART, "claude-haiku-5-5"];
 let NO_THINK = true; // short notes need no long thinking; if the model refuses the switch, it is left as it is
 async function read(models: string[], system: string, content: string, max: number): Promise<{ text: string; model: string; usage: any }> {
   let last = "";
+  // Everything before "THE NOTE:" (the rules, the team's words, the names) is the same call after call, so it is kept warm
+  // (prompt caching): the reader starts on the new words at once, and it costs less.
+  const at = content.lastIndexOf("THE NOTE:");
+  const parts = at > 0 ? [{ type: "text", text: content.slice(0, at), cache_control: { type: "ephemeral" } }, { type: "text", text: content.slice(at) }] : [{ type: "text", text: content }];
   for (const model of models) {
     const send = (quiet: boolean) => fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: max, system, messages: [{ role: "user", content }], ...(quiet ? { thinking: { type: "disabled" } } : {}) }) });
+      body: JSON.stringify({ model, max_tokens: max, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: parts }], ...(quiet ? { thinking: { type: "disabled" } } : {}) }) });
     let quiet = NO_THINK, r = await send(quiet);
     if (r.status === 400 && quiet) { NO_THINK = false; quiet = false; r = await send(false); }
     if (!r.ok) { last = `AI ${r.status}`; continue; }
@@ -79,7 +85,7 @@ Deno.serve(async (req) => {
     // Voice first: the speaker only talks; this works out which of the four sheets he means and fills it.
     if (p.action === "route") {
       if (!text) return json({ error: "Nothing to read" }, 400);
-      const got = await read([FAST, MODEL], SYSTEM, `First decide what the speaker wants, then fill it. Return {"kind":"material|stone|measure|pay","project":"<project name if he said one, exactly as in PROJECTS, else empty>","party":"<supplier or subcontractor>","amount":<SAR paid, only for pay, else null>,"rate":<supplier's rate per m2 if said, only for stone, else null>,"method":"<Cash|Hawala|Bank transfer, only for pay>","lines":[...],"ask":"<as the system rules say, else empty>","alias":"<the nickname he used for the chosen project when it is not that project's listed name, else empty>","new_project":"<only if he clearly names a project, site or area that is NOT in PROJECTS and is not one of the team's words for a listed project: that name as he said it, in Latin letters if he spoke Urdu or English, Arabic if he spoke Arabic. Else empty. Never a subcontractor, a supplier, a place inside a building or a stone type>"}
+      const got = await read(BRAIN, SYSTEM, `First decide what the speaker wants, then fill it. Return {"kind":"material|stone|measure|pay","project":"<project name if he said one, exactly as in PROJECTS, else empty>","party":"<supplier or subcontractor>","amount":<SAR paid, only for pay, else null>,"rate":<supplier's rate per m2 if said, only for stone, else null>,"method":"<Cash|Hawala|Bank transfer, only for pay>","lines":[...],"ask":"<as the system rules say, else empty>","alias":"<the nickname he used for the chosen project when it is not that project's listed name, else empty>","new_project":"<only if he clearly names a project, site or area that is NOT in PROJECTS and is not one of the team's words for a listed project: that name as he said it, in Latin letters if he spoke Urdu or English, Arabic if he spoke Arabic. Else empty. Never a subcontractor, a supplier, a place inside a building or a stone type>"}
 REPLY LANGUAGE: ${replyLang}
 kind "material" = he orders accessories or materials. ${TASK.material}
 kind "stone" = he lists stone sizes ordered or arrived. ${TASK.stone}
@@ -114,7 +120,7 @@ THE NOTE: ${text}`, 1800);
       if (!text) return json({ error: "Nothing to read" }, 400);
       const langName = replyLang === "ar" ? "Arabic" : replyLang === "en" ? "English" : "Urdu";
       const allowed = prof.role === "supervisor" ? "purchase|expense|progress|statement|unknown" : "purchase|expense|income|loan|subpay|rate|mrn|progress|statement|unknown";
-      const got = await read([FAST, MODEL], `You turn one spoken or typed note from a stone, marble and granite cladding contractor in Saudi Arabia into ONE JSON action. The note may mix Urdu, Pashto, Arabic and English in one sentence and comes from speech recognition, so spelling can be rough. Return ONLY JSON.`, `Context (JSON): ${JSON.stringify(p.context ?? {}).slice(0, 6000)}
+      const got = await read(BRAIN, `You turn one spoken or typed note from a stone, marble and granite cladding contractor in Saudi Arabia into ONE JSON action. The note may mix Urdu, Pashto, Arabic and English in one sentence and comes from speech recognition, so spelling can be rough. Return ONLY JSON.`, `Context (JSON): ${JSON.stringify(p.context ?? {}).slice(0, 6000)}
 ${terms.length ? "This team's own words (said → meaning): " + JSON.stringify(terms.slice(-120)) + "\n" : ""}Note: """${text.slice(0, 2000)}"""
 Return JSON only:
 {"intent":"${allowed}",
@@ -135,6 +141,16 @@ Rules: digits 0-9 only. Never invent a number that was not said: use null and as
 Projects: the team calls a project by its area or any nickname. If the context has exactly one project, every note is about it. If he names a place that is clearly the area or another spelling of one listed project, it is that project. In both cases set project_id and put the name he said in "alias". Ask which project only when there are several and nothing points to one.`, 1200);
       await db.from("ai_usage").insert({ user_id: who.user.id, task: "site_parse", model: got.model, input_tokens: got.usage.input_tokens || 0, output_tokens: got.usage.output_tokens || 0 }).then(() => {}, () => {});
       return json(cut(got.text));
+    }
+    // The page assistant ("ask"): answers a question from the data the phone holds for that person (only what the role may
+    // see), with the stronger model, in the talking language, short: the answer first.
+    if (p.action === "ask") {
+      const q = String(p.question || "").slice(0, 1500).trim();
+      if (!q) return json({ error: "Nothing to read" }, 400);
+      const langName = replyLang === "ar" ? "Arabic" : replyLang === "en" ? "English" : "simple everyday Urdu in Urdu script";
+      const got = await read(BRAIN, `You are the personal assistant of the ${prof.role === "abu" ? "manager (Abu)" : prof.role} inside the ERP of AL-Swati Contracting, a stone cladding contractor in Saudi Arabia. The person may mix Urdu, Pashto, Arabic and English; understand what he means as a colleague would. Answer using ONLY the DATA. Numbers in digits, money in SAR. If the data does not hold the answer, say what is missing. Reply in ${langName}, whatever languages he mixed. Short and plain: the answer first, one thing at a time, at most 5 short lines; it is read aloud. Return ONLY JSON: {"text":"<the answer>"}`, `DATA: ${JSON.stringify(p.data ?? {}).slice(0, 120000)}\nQUESTION: ${q}`, 900);
+      await db.from("ai_usage").insert({ user_id: who.user.id, task: "site_ask", model: got.model, input_tokens: got.usage.input_tokens || 0, output_tokens: got.usage.output_tokens || 0 }).then(() => {}, () => {});
+      return json({ text: String(cut(got.text).text || "").slice(0, 3000) });
     }
     // A staff member named a project the app does not have, and said yes to adding it. It is made on Abu's side (the owner's
     // own projects stay his), the person who asked is put on it, and the owner is told in his approvals list. At most 3 a day each.
@@ -158,7 +174,7 @@ Projects: the team calls a project by its area or any nickname. If the context h
     if (p.action === "edit") {
       if (!TASK[kind] || !text) return json({ error: "Nothing to read" }, 400);
       const rows = (Array.isArray(p.lines) ? p.lines : []).slice(0, 150).map((l: any, i: number) => ({ row: i + 1, ...l }));
-      const got = await read([FAST, MODEL], SYSTEM, `${TASK[kind]}
+      const got = await read(BRAIN, SYSTEM, `${TASK[kind]}
 THE SHEET ALREADY HAS THESE ROWS, numbered as the speaker sees them on his screen: ${JSON.stringify(rows).slice(0, 12000)}
 The note may correct rows, delete rows, add new rows, or all of these. Return {"ops":[...],"party":"<the name if he names a subcontractor or supplier, else empty>","ask":"<as the system rules say>"}.
 Steps in "ops", in the order he said them:
@@ -175,7 +191,7 @@ ${terms.length ? "This team's own words (said → written): " + JSON.stringify(t
     }
     if (!TASK[kind] || !text) return json({ error: "Nothing to read" }, 400);
     const content = `${TASK[kind]} Add "ask" as the system rules say.\nREPLY LANGUAGE: ${replyLang}\n${terms.length ? "This team's own words, learned from earlier sheets (said → written): " + JSON.stringify(terms.slice(-120)) + "\n" : ""}${p.names?.length ? "Known names (subcontractors, suppliers): " + JSON.stringify(p.names).slice(0, 1500) + "\n" : ""}THE NOTE: ${text}`;
-    const got = await read([FAST, MODEL], SYSTEM, content, 1800);
+    const got = await read(BRAIN, SYSTEM, content, 1800);
     await db.from("ai_usage").insert({ user_id: who.user.id, task: "site_" + kind, model: got.model, input_tokens: got.usage.input_tokens || 0, output_tokens: got.usage.output_tokens || 0 }).then(() => {}, () => {});
     const parsed = cut(got.text);
     return json({ party: String(parsed.party || "").slice(0, 120), lines: Array.isArray(parsed.lines) ? parsed.lines.slice(0, 80) : [], ask: String(parsed.ask || "").slice(0, 300) });

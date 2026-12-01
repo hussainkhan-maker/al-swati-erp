@@ -455,7 +455,12 @@ function AskSheet({ init, onClose }: { init?: any; onClose: () => void }) {
     if (d.inquiries && about(/quer|rfq|enquir|inquir|استفسار|کوئری|client/)) data.queries = d.inquiries.slice(0, 40).map((x: any) => ({ ref: x.ref, subject: x.subject, status: x.status, deadline: x.deadline }));
     if (d.supplier_requests && about(/supplier|مورد|سپلائر/)) data.supplier_requests = d.supplier_requests.slice(0, 40).map((x: any) => ({ supplier: (d.suppliers || []).find((s: any) => s.id === x.supplier_id)?.name, status: x.status, sent: x.sent_at }));
     const question = page ? `[The person is on the "${page}" page of the app. Explain how to use that page, point out entries that look wrong (missing project, wrong amount, VAT, duplicate, unknown subcontractor) and say exactly how to correct them.] ${qq}` : qq;
-    try { const r = await ai("ask", { question: TALK[vlang] + question, data }); setA(r.text); if (role !== "admin") say(spoken(r.text), { language: speechLang(vlang) }); }
+    try {
+      // The stronger, quick reader answers first (it understands mixed Urdu, Pashto, Arabic and English); the older one is the fallback.
+      let r: any = null;
+      try { const { data: o, error } = await supabase.functions.invoke("site", { body: { action: "ask", question, data, lang: vlang } }); if (!error && (o as any)?.text) r = o; } catch { /* fallback below */ }
+      if (!r) r = await ai("ask", { question: TALK[vlang] + question, data });
+      setA(r.text); if (role !== "admin") say(spoken(r.text), { language: speechLang(vlang) }); }
     catch (e: any) { setA(/401|ANTHROPIC|api key/i.test(e.message) ? W("The assistant is not available right now. Please tell the owner.", "المساعد غير متاح الآن. أخبر المالك.", "مددگار ابھی دستیاب نہیں۔ مالک کو بتائیں۔") : e.message); } finally { setBusy(false); }
   };
   return (
