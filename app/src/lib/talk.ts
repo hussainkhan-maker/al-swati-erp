@@ -2,7 +2,7 @@
 //  • say(): the microphone is closed first, then the app speaks. While it speaks, nothing it says is written down.
 //  • hush(): the app stops speaking at once (the person tapped the microphone or closed the page).
 // The clearest voice the phone has for that language is chosen (Urdu: an Urdu voice, never an English one reading Urdu
-// letters), a little slower than normal, so it is easy to follow on a noisy site.
+// letters), at a brisk, natural pace (the owner found the normal pace too slow).
 import * as Speech from "expo-speech";
 import { ExpoSpeechRecognitionModule } from "expo-speech-recognition";
 import { Linking, Platform } from "react-native";
@@ -37,7 +37,7 @@ export function say(text: string, opts: Record<string, any> = {}, after?: () => 
   let ended = false;
   const done = () => { if (ended) return; ended = true; speaking = false; after?.(); };
   const lang = String(opts.language || "");
-  const go = (voice: string) => { try { Speech.speak(text, { rate: /^ur|^ar/i.test(lang) ? 0.9 : 0.95, pitch: 1, ...opts, ...(voice && !opts.voice ? { voice } : {}), onDone: done, onStopped: done, onError: done }); } catch { done(); } };
+  const go = (voice: string) => { try { Speech.speak(text, { rate: /^ur|^ar/i.test(lang) ? 1.15 : 1.1, pitch: 1, ...opts, ...(voice && !opts.voice ? { voice } : {}), onDone: done, onStopped: done, onError: done }); } catch { done(); } };
   if (lang && Platform.OS !== "web") voiceFor(lang).then(go, () => go("")); else go("");
   // If the device never reports the end, do not stay deaf for ever.
   setTimeout(done, Math.min(60000, 4000 + text.length * 130));

@@ -16,9 +16,11 @@ import { ai, supabase } from "../lib/supabase";
 import { Btn, Card, Checks, Field, Icon, Photo, Pill, Row, Select, Sheet, T, Table, useColors } from "../ui";
 import { LiveMeasure } from "./LiveMeasure";
 import { TeachSheet } from "./Teach";
+import { SheetFromVoice } from "../screens/Sheets";
+import { namesItem } from "../lib/measure";
 import { Voice } from "./Voice";
 
-type Open = (kind: "speak" | "purchase" | "statement" | "ask" | "live" | "teach", init?: any) => void;
+type Open = (kind: "speak" | "purchase" | "statement" | "ask" | "live" | "teach" | "sheet", init?: any) => void;
 const FlowCtx = createContext<Open>(() => {});
 export const useFlows = () => useContext(FlowCtx);
 
@@ -35,6 +37,7 @@ export function FlowProvider({ children }: { children: React.ReactNode }) {
       {sheet?.kind === "ask" && <AskSheet key={sheet.key} init={sheet.init} onClose={close} />}
       {sheet?.kind === "live" && <LiveMeasure key={sheet.key} init={sheet.init} onClose={close} />}
       {sheet?.kind === "teach" && <TeachSheet key={sheet.key} onClose={close} />}
+      {sheet?.kind === "sheet" && <SheetFromVoice key={sheet.key} init={sheet.init} onClose={close} />}
     </FlowCtx.Provider>
   );
 }
@@ -53,6 +56,24 @@ const workUnit = (u: any, said: string) => {
   return /(pcs|piece|عدد|دانہ|دانے|حبة|قطع|نگ)/i.test(said) ? x : "sqm";
 };
 /** Words that mean "I am measuring now": a length times a width, or the word for measuring / length / width / deduction. */
+// Which page a spoken note belongs on. Stone sizes ("10 pathar 30×60", "حجر اصفر 20 حبة") open the stone sizes page;
+// accessories ("zawiya 100", "glue 10 carton", "bolt M10") open the order page; a subcontractor's measurement opens the
+// live measuring page. A note with money in it ("paid 500 riyal for glue") is an entry, not an order, and is read as before.
+const MONEY_SAID = /riyal|ریال|ريال|\bsar\b|پیسے|paise|ادائیگی|ادا\s*کی|دیے|diye|دفع|دفعت|paid|payment|hawala|حوالہ|حوالة/i;
+const STONE_SAID = /pathar|patthar|pathr|پتھر|پتهر|पत्थर|حجر|\bstones?\b|رخام|marble|ماربل|جرانيت|granite|گرینائٹ|گرانائٹ|limestone|لائم\s*سٹون|ابو\s*شرط|مجلي|مسمفر|مصنفر/i;
+const ACCESSORY_SAID = /accessor|ایکسیسر|اکسیسر|ایسیسر|اسیسر|ملحقات|اکسسوار|إكسسوار|اكسسوار|سامان|\bsaa?man\b|material|میٹیریل|میٹریل|مواد|زاوي|زاویہ|زاويه|zawiya|zaviya|\bangles?\b|اینگل|انگل|غراء|غره|\bglue\b|گلو|ایلفی|مسمار|مسامير|\bbolts?\b|بولٹ|برغي|anchor|اینکر|انکر|کلپ|\bclips?\b|سلیکون|silicone?|سيليكون|راول|rawal|\bplugs?\b|پلگ|واشر|washer|کرتون|كرتون|kartoon|carton/i;
+const MEASURE_SAID = /meter\s*(kr|kar)|میٹر\s*کر|मीटर\s*कर|پیمائش|paimaish|pemaish|pimaish|पैमाइश|قياس|قیاس|ناپ|\bnaap\b/i;
+/** "stone" | "material" | "measure" | "" for a spoken note. */
+export function pageFor(t: string) {
+  if (MONEY_SAID.test(t)) return "";
+  if (MEASURE_SAID.test(t) || (namesItem(t) && !STONE_SAID.test(t))) return "measure";
+  if (STONE_SAID.test(t)) return "stone";
+  if (ACCESSORY_SAID.test(t)) return "material";
+  // A bare size with no word: "30 by 60" (both 10 or more, so centimetres) is a stone size; "3.2 by 0.6" is a measurement.
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(?:by|x|×|\*|ضرب|في|فی)\s*(\d+(?:\.\d+)?)/i);
+  if (m && Number(m[1]) >= 10 && Number(m[2]) >= 10) return "stone";
+  return MEASURING.test(t) ? "measure" : "";
+}
 const MEASURING = /(\d+(?:[.,]\d+)?\s*(?:by|x|×|\*|ضرب|في|فی|into|guna|گنا)\s*\d)|پیمائش|paimaish|pemaish|pimaish|قياس|قیاس|ناپ|\bnaap\b|طول|عرض|\btool\b|\bard\b|lambai|chorai|لمبائی|چوڑائی|khasam|خصم|meter\s*(kr|kar|karna|krna|shuru|start)|میٹر\s*(کر|شروع)|ميتر\s*(كر|شروع)|ابدأ القياس|मीटर\s*कर|पैमाइश|खसम/i;
 // ───────────────────────── speak / type an entry ─────────────────────────
 function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; open: Open }) {
@@ -69,7 +90,13 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
     if (!text.trim()) return;
     // He is measuring (a length by a width, or he says "paimaish"): the live measuring page opens and keeps listening,
     // so he goes on talking place by place without pressing anything.
-    if (MEASURING.test(text)) { const pr = projects.length === 1 ? projects[0].id : (projects.find((p: any) => [p.name, ...(p.site?.aka || [])].some((n: string) => n && text.toLowerCase().includes(String(n).toLowerCase())))?.id || ""); onClose(); setTimeout(() => open("live", { text, project_id: pr }), 350); return; }
+    // Stone sizes → the stone sizes page; accessories → the order page; a measurement → the live measuring page.
+    // Each opens already filled with what he said.
+    const page = pageFor(text);
+    if (page) {
+      const pr = projects.length === 1 ? projects[0].id : (projects.find((p: any) => [p.name, ...(p.site?.aka || [])].some((n: string) => n && text.toLowerCase().includes(String(n).toLowerCase())))?.id || "");
+      onClose(); setTimeout(() => (page === "measure" ? open("live", { text, project_id: pr }) : open("sheet", { kind: page, project_id: pr, say: text })), 350); return;
+    }
     setBusy(true); setErr(""); setO(null); setMrn(null);
     try {
       // The fast site reader (it knows the team's words and each project's nicknames); the older reader is the fallback.

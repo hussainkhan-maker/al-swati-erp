@@ -51,7 +51,7 @@ export function Home({ go }: { go: (k: string) => void }) {
           V(`هذا الأسبوع تم تركيب ${m2} متر مربع.`, `اس ہفتے ${m2} مربع میٹر کام ہوا۔`, `This week ${m2} square meters were installed.`),
           review ? V(`لديك ${review} عرض سعر للمراجعة.`, `آپ کے پاس ${review} کوٹیشن دیکھنے کے لیے ہیں۔`, `You have ${review} quotations to review.`) : "",
         ].filter(Boolean).join(" ");
-        say(parts, { language: vlang === "ar" ? "ar-SA" : vlang === "en" ? "en-US" : "ur-PK", rate: 0.9 });
+        say(parts, { language: vlang === "ar" ? "ar-SA" : vlang === "en" ? "en-US" : "ur-PK" });
       }} />
       <Tile accent icon="mic" title={W("اضغط وتكلم", "دبائیں اور بولیں", "Tap and speak")} sub={W("تكلم بالأردو · سأتأكد معك قبل الحفظ", "اردو میں بولیں · محفوظ کرنے سے پہلے میں پوچھوں گا", "Speak in Urdu · I confirm before saving")} onPress={() => flows("speak")} />
       <View style={{ flexDirection: "row-reverse", flexWrap: "wrap", gap: 12 }}>

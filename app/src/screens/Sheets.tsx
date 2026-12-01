@@ -34,17 +34,19 @@ export default function Sheets() {
   // Voice first: say it, the app works out which sheet it is, fills it and reads back what it understood.
   const [say, setSay] = useState(""), [sBusy, setSBusy] = useState(false), [sMsg, setSMsg] = useState("");
   const [pend, setPend] = useState<any>(null);
+  const SAY = (en: string, ar: string, ur: string) => (vlang === "ar" ? ar : vlang === "ur" ? ur : en);
+  const VOICE = vlang === "ur" ? "ur-PK" : vlang === "ar" ? "ar-SA" : "en-US";
   const openSheet = (r: any, text: string, proj: string) => {
     const k = r.kind as Kind;
-    if (k === "pay" && role === "supervisor") { const m = L("Payments are written by the owner or Abu, not here.", "الدفعات يسجلها المالك أو أبو، ليس هنا.", "ادائیگی مالک یا ابو لکھتے ہیں، یہاں نہیں۔"); setSMsg(m); try { speak(m, { language: lang === "ur" ? "ur-PK" : lang === "ar" ? "ar-SA" : "en-US" }); } catch { /* no voice */ } return; }
+    if (k === "pay" && role === "supervisor") { const m = SAY("Payments are written by the owner or Abu, not here.", "الدفعات يسجلها المالك أو أبو، ليس هنا.", "ادائیگی مالک یا ابو لکھتے ہیں، یہاں نہیں۔"); setSMsg(m); try { speak(m, { language: VOICE }); } catch { /* no voice */ } return; }
     if (k === "measure") r = { ...r, lines: (r.lines || []).map((l: any) => ({ ...l, element: elemWord(l.element, lang) })) };
     setEdit(k === "pay" ? { kind: "pay", project_id: proj, party: r.party, amount: r.amount ?? "", lines: [{ method: r.method || "Cash", note: "" }], status: "draft", n: Date.now() }
       : { kind: k, project_id: proj, party: r.party, rate: r.rate ?? "", lines: (r.lines || []).map((l: any) => ({ ...blank(k), ...l })), status: "draft", heard: text, n: Date.now() });
     const total = k === "pay" ? 0 : (r.lines || []).reduce((t: number, l: any) => t + lineArea(k, l), 0);
-    const back = k === "pay" ? L(`Payment to ${r.party}: ${r.amount} riyal. Check and save.`, `دفعة إلى ${r.party}: ${r.amount} ريال. راجع ثم احفظ.`, `${r.party} کو ادائیگی: ${r.amount} ریال۔ دیکھ کر محفوظ کریں۔`)
-      : L(`${KIND[k][0]}: ${(r.lines || []).length} lines${total ? ", " + money(total) + " square metres" : ""}. Check and save.`, `${KIND[k][0]}: ${(r.lines || []).length} بنود${total ? "، " + money(total) + " متر مربع" : ""}. راجع ثم احفظ.`, `${KIND[k][0]}: ${(r.lines || []).length} لائن${total ? "، " + money(total) + " میٹر" : ""}۔ دیکھ کر محفوظ کریں۔`);
+    const back = k === "pay" ? SAY(`Payment to ${r.party}: ${r.amount} riyal. Check and save.`, `دفعة إلى ${r.party}: ${r.amount} ريال. راجع ثم احفظ.`, `${r.party} کو ادائیگی: ${r.amount} ریال۔ دیکھ کر محفوظ کریں۔`)
+      : SAY(`${KIND[k][0]}: ${(r.lines || []).length} lines${total ? ", " + money(total) + " square metres" : ""}. Check and save.`, `${KIND[k][0]}: ${(r.lines || []).length} بنود${total ? "، " + money(total) + " متر مربع" : ""}. راجع ثم احفظ.`, `${KIND[k][0]}: ${(r.lines || []).length} لائن${total ? "، " + money(total) + " میٹر" : ""}۔ دیکھ کر محفوظ کریں۔`);
     const said = r.ask ? back + " " + r.ask : back;
-    try { speak(said, { language: lang === "ur" ? "ur-PK" : lang === "ar" ? "ar-SA" : "en-US" }); } catch { /* no voice on this device */ }
+    try { speak(said, { language: VOICE }); } catch { /* no voice on this device */ }
     setSMsg(r.ask ? String(r.ask) : "");
   };
   /** The staff member said yes: the new project is made (Abu's side), he is put on it, and the owner is told. */
@@ -169,14 +171,28 @@ export default function Sheets() {
   );
 }
 
+/** Opened from the "tap and speak" box when he talks about stone sizes or accessories: the right sheet, already filled. */
+export function SheetFromVoice({ init, onClose }: { init: any; onClose: () => void }) {
+  const { lang, role } = useData();
+  const L = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
+  const title = init.kind === "stone" ? L("Stone sizes", "مقاسات الحجر", "پتھر کے سائز") : L("Order materials", "طلب مواد", "سامان کا آرڈر");
+  return <Editor init={{ status: "draft", lines: [], n: Date.now(), ...init }} onClose={onClose} L={L} title={title} canReopen={role !== "supervisor"} />;
+}
+
 function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: () => void; L: (en: string, ar: string, ur: string) => string; title: string; canReopen: boolean }) {
   const { d, profile, insert, update, reload, lang, vlang } = useData(); const role = profile.role; const c = useColors(); const flows = useFlows();
   const kind = init.kind as Kind;
-  const [f, setF] = useState<any>({ ...init, lines: (init.lines || []).length ? init.lines : [blank(kind)] });
+  // What the sheet says back is in the talking language (Abu: Urdu), and is read aloud.
+  const SAY = (en: string, ar: string, ur: string) => (vlang === "ar" ? ar : vlang === "ur" ? ur : en);
+  const [f, setF] = useState<any>({ ...init, say: undefined, lines: (init.lines || []).length ? init.lines : [blank(kind)] });
   const [text, setText] = useState(""), [busy, setBusy] = useState(""), [msg, setMsg] = useState(""), [sure, setSure] = useState(false);
   const locked = f.status !== "draft"; const added = useRef(false);
   // Every message is also said aloud, so someone who does not read is led to the next step: check, Final, then the photo.
-  useEffect(() => { if (!msg) return; try { speak(msg, { language: lang === "ur" ? "ur-PK" : lang === "ar" ? "ar-SA" : "en-US" }); } catch { /* no voice on this device */ } }, [msg]);
+  useEffect(() => { if (!msg) return; try { speak(msg, { language: vlang === "ur" ? "ur-PK" : vlang === "ar" ? "ar-SA" : "en-US" }); } catch { /* no voice on this device */ } }, [msg]);
+  // Opened by voice ("10 pathar 30×60", "zawiya 100 habba"): what he said is read into the sheet at once.
+  const auto = useRef(String(init.say || ""));
+  useEffect(() => { if (auto.current) setText(auto.current); }, []);
+  useEffect(() => { if (auto.current && text === auto.current) { auto.current = ""; understand(); } }, [text]);
   const subs: string[] = (d.sub_names || (d.subcontractors || []).map((s: any) => s.name) || []).map((s: any) => (typeof s === "string" ? s : s?.name)).filter(Boolean);
   const lines = (f.lines as any[]).filter((l) => filled(kind, l));
   const total = r2(lines.reduce((s, l) => s + lineArea(kind, l), 0));
@@ -194,15 +210,15 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   /** What the reader returned goes into the sheet. It says aloud what it wrote and asks back when something is unclear. */
   const take = (data: any, heard: string) => {
     const got = (data.lines || []).map((l: any) => ({ ...blank(kind), ...l, ...(kind === "measure" ? { element: elemWord(l.element, lang) } : {}) }));
-    if (!got.length) throw new Error(data.ask || L("Nothing understood. Say it again, one item at a time.", "لم أفهم. قلها مرة أخرى، بندًا بندًا.", "سمجھ نہیں آیا۔ دوبارہ بولیں، ایک ایک چیز۔"));
+    if (!got.length) throw new Error(data.ask || SAY("Nothing understood. Say it again, one item at a time.", "لم أفهم. قلها مرة أخرى، بندًا بندًا.", "سمجھ نہیں آیا۔ دوبارہ بولیں، ایک ایک چیز۔"));
     prev.current = f.lines;
     setF((x: any) => ({ ...x, party: x.party || (kind === "measure" ? subKey(d, data.party) : "") || data.party || "", heard: [x.heard, heard].filter(Boolean).join(" | "), lines: [...x.lines.filter((l: any) => filled(kind, l)), ...got] }));
     const sum = r2(got.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
     const off = kind === "measure" ? r2(got.filter(mIsDed).reduce((t: number, l: any) => t + mGross(l), 0)) : 0, work = r2(sum + off);
     const parts = [
-      kind === "stone" ? L(`${got.length} sizes added: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} pieces, ${money(sum)} square metres.`, `أضيف ${got.length} مقاسات: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} حبة، ${money(sum)} متر مربع.`, `${got.length} سائز لکھ دیے: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} پتھر، ${money(sum)} میٹر۔`)
-      : off ? L(`${got.length} lines added: work ${money(work)} square metres, khasam ${money(off)} taken off.`, `أضيف ${got.length} بنود: الأعمال ${money(work)} متر مربع، والخصم ${money(off)}.`, `${got.length} لائنیں لکھ دیں: کام ${money(work)} میٹر، خصم ${money(off)} میٹر کم کیا۔`)
-      : kind === "material" ? L(`${got.length} items added.`, `أضيف ${got.length} بنود.`, `${got.length} چیزیں لکھ دیں۔`) : L(`${got.length} lines added, ${money(sum)} square metres.`, `أضيف ${got.length} بنود، ${money(sum)} متر مربع.`, `${got.length} لائنیں لکھ دیں، ${money(sum)} میٹر۔`),
+      kind === "stone" ? SAY(`${got.length} sizes added: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} pieces, ${money(sum)} square metres.`, `أضيف ${got.length} مقاسات: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} حبة، ${money(sum)} متر مربع.`, `${got.length} سائز لکھ دیے: ${got.reduce((t: number, l: any) => t + n0(l.qty), 0)} پتھر، ${money(sum)} میٹر۔`)
+      : off ? SAY(`${got.length} lines added: work ${money(work)} square metres, khasam ${money(off)} taken off.`, `أضيف ${got.length} بنود: الأعمال ${money(work)} متر مربع، والخصم ${money(off)}.`, `${got.length} لائنیں لکھ دیں: کام ${money(work)} میٹر، خصم ${money(off)} میٹر کم کیا۔`)
+      : kind === "material" ? SAY(`${got.length} items added.`, `أضيف ${got.length} بنود.`, `${got.length} چیزیں لکھ دیں۔`) : SAY(`${got.length} lines added, ${money(sum)} square metres.`, `أضيف ${got.length} بنود، ${money(sum)} متر مربع.`, `${got.length} لائنیں لکھ دیں، ${money(sum)} میٹر۔`),
       data.ask ? String(data.ask) : "",
     ].filter(Boolean);
     setMsg(parts.join(" "));
@@ -210,8 +226,8 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   // "ghalat" takes back the last thing done on this sheet; a correction is read with the rows already written.
   const prev = useRef<any[] | null>(null);
   /** One row said back the way it stands now. */
-  const desc = (l: any) => kind === "measure" ? `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""} ${mSized(l) ? `${l.l} × ${l.w}` : ""} = ${money(mGross(l))}`.replace(/\s+/g, " ").trim()
-    : kind === "stone" ? `${l.stone || ""} ${l.w}×${l.l} · ${l.qty} ${L("pieces", "حبة", "پتھر")} = ${money(lineArea("stone", l))} m²`.trim()
+  const desc = (l: any) => kind === "measure" ? `${mIsDed(l) ? SAY("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""} ${mSized(l) ? `${l.l} × ${l.w}` : ""} = ${money(mGross(l))}`.replace(/\s+/g, " ").trim()
+    : kind === "stone" ? `${l.stone || ""} ${l.w}×${l.l} · ${l.qty} ${SAY("pieces", "حبة", "پتھر")} = ${money(lineArea("stone", l))} m²`.trim()
       : `${l.name || ""} ${l.size || ""} ${l.qty ?? ""} ${l.unit || ""}`.replace(/\s+/g, " ").trim();
   const strip = (l: any) => kind === "measure" ? { element: l.element || "", place: l.place || "", qty: mQty(l), l: n0(l.l), w: n0(l.w), ...(n0(l.m2) > 0 ? { m2: n0(l.m2) } : {}), ...(mIsDed(l) ? { ded: true } : {}), system: l.system || "" }
     : kind === "stone" ? { stone: l.stone || "", place: l.place || "", w: n0(l.w), l: n0(l.l), qty: n0(l.qty), note: l.note || "" } : { name: l.name || "", size: l.size || "", qty: l.qty ?? "", unit: l.unit || "", note: l.note || "" };
@@ -220,16 +236,16 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
     const r = applyEdits(have, (data as any).ops || [], kind, (l: any) => ({ ...blank(kind), ...l }));
     r.lines = r.lines.map((l: any) => (kind === "measure" ? { ...l, element: elemWord(l.element, lang) } : l)).filter((l: any) => filled(kind, l));
-    if (!r.changed.length && !r.removed.length && !r.added.length) { setMsg((data as any).ask || L("Which line? Say its number, for example: line 3.", "أي بند؟ قل رقمه، مثلًا: البند 3.", "کون سی لائن؟ نمبر بولیں، جیسے: لائن 3۔")); return; }
+    if (!r.changed.length && !r.removed.length && !r.added.length) { setMsg((data as any).ask || SAY("Which line? Say its number, for example: line 3.", "أي بند؟ قل رقمه، مثلًا: البند 3.", "کون سی لائن؟ نمبر بولیں، جیسے: لائن 3۔")); return; }
     prev.current = f.lines;
     setF((x: any) => ({ ...x, party: x.party || (kind === "measure" ? subKey(d, (data as any).party) : "") || "", heard: [x.heard, text].filter(Boolean).join(" | "), lines: r.lines }));
     const tot = r2(r.lines.reduce((t: number, l: any) => t + lineArea(kind, l), 0));
-    setMsg([...r.changed.map((n) => `${L("Line", "البند", "لائن")} ${n}: ${desc(r.lines[n - 1 - r.removed.filter((x) => x < n).length] || {})}`), ...r.removed.map((n) => L(`Line ${n} removed`, `حُذف البند ${n}`, `لائن ${n} ہٹا دی`)), ...(r.added.length ? [L(`${r.added.length} added`, `أضيف ${r.added.length}`, `${r.added.length} نئی لائن`)] : []), ...(kind !== "material" ? [`${L("Total", "المجموع", "کل")} ${money(tot)} m²`] : [])].join("۔ "));
+    setMsg([...r.changed.map((n) => `${SAY("Line", "البند", "لائن")} ${n}: ${desc(r.lines[n - 1 - r.removed.filter((x) => x < n).length] || {})}`), ...r.removed.map((n) => SAY(`Line ${n} removed`, `حُذف البند ${n}`, `لائن ${n} ہٹا دی`)), ...(r.added.length ? [SAY(`${r.added.length} added`, `أضيف ${r.added.length}`, `${r.added.length} نئی لائن`)] : []), ...(kind !== "material" ? [`${SAY("Total", "المجموع", "کل")} ${money(tot)} m²`] : [])].join("۔ "));
   };
   const understand = async () => {
     if (!text.trim()) return;
     const plain = text.trim().length < 40 && /(गलत|ग़लत|غلط|ghalat|galat|wrong|undo|واپس|wapas|خطأ|تراجع)/i.test(text) && !/\d/.test(voiceFix(text)) && !/(line|row|number|لائن|سطر|نمبر|लाइन|नंबर|wala|wali|والا|والی|वाला)/i.test(text) && !namesItem(text);
-    if (plain && prev.current) { const back = prev.current; prev.current = null; setF((x: any) => ({ ...x, lines: back.length ? back : [blank(kind)] })); setText(""); setMsg(L("Last change taken back.", "أُلغي آخر تغيير.", "آخری تبدیلی واپس لے لی۔")); return; }
+    if (plain && prev.current) { const back = prev.current; prev.current = null; setF((x: any) => ({ ...x, lines: back.length ? back : [blank(kind)] })); setText(""); setMsg(SAY("Last change taken back.", "أُلغي آخر تغيير.", "آخری تبدیلی واپس لے لی۔")); return; }
     // "PDF", "share", "bhej do": he asks for the paper, not for another line.
     if (/^\s*(pdf|p\.?d\.?f|پی ?ڈی ?ایف|بي ?دي ?اف|share|شیئر|بھیج|send|ارسل|أرسل)[\s\S]{0,40}$/i.test(text.trim()) && lines.length) { stopListening(); setText(""); share(); return; }
     stopListening(); setBusy("read"); setMsg("");
@@ -249,8 +265,8 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const rate = kind === "stone" ? n0(f.rate) : 0, amount = kind === "stone" && rate > 0 ? r2(total * rate) : null;
   const row = (status: string) => ({ project_id: f.project_id, kind, party: String(f.party || "").trim(), lines, total, status, ...(kind === "stone" ? { rate: rate || null, amount } : {}), heard: f.heard || null, updated_at: new Date().toISOString(), ...(status === "final" && !f.final_at ? { final_at: new Date().toISOString() } : {}) });
   const save = async (status: string) => {
-    if (!f.project_id) { setMsg(L("Choose the project.", "اختر المشروع.", "پراجیکٹ چنیں۔")); return null; }
-    if (!lines.length) { setMsg(L("Add at least one line.", "أضف بندًا واحدًا على الأقل.", "کم از کم ایک لائن ڈالیں۔")); return null; }
+    if (!f.project_id) { setMsg(SAY("Choose the project.", "اختر المشروع.", "پراجیکٹ چنیں۔")); return null; }
+    if (!lines.length) { setMsg(SAY("Add at least one line.", "أضف بندًا واحدًا على الأقل.", "کم از کم ایک لائن ڈالیں۔")); return null; }
     setBusy(status); setMsg("");
     try {
       let id = f.id;
@@ -266,13 +282,13 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     setSure(false);
     if (kind === "measure" && !canReopen) {
       // A supervisor's measurement waits for Abu or the owner: the m² are added when one of them approves.
-      if (!String(f.party || "").trim()) { setMsg(L("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
-      if (await save("final")) setMsg(L("Sent for approval. The m² are added when Abu or the owner approves.", "أُرسل للاعتماد. تضاف الأمتار بعد الموافقة.", "منظوری کے لیے بھیج دیا۔ منظوری کے بعد میٹر جڑیں گے۔"));
+      if (!String(f.party || "").trim()) { setMsg(SAY("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
+      if (await save("final")) setMsg(SAY("Sent for approval. The m² are added when Abu or the owner approves.", "أُرسل للاعتماد. تضاف الأمتار بعد الموافقة.", "منظوری کے لیے بھیج دیا۔ منظوری کے بعد میٹر جڑیں گے۔"));
       return;
     }
     if (kind === "measure") {
-      if (!String(f.party || "").trim()) { setMsg(L("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
-      if (!(total > 0)) { setMsg(L("The total is 0.", "المجموع صفر.", "کل میٹر صفر ہے۔")); return; }
+      if (!String(f.party || "").trim()) { setMsg(SAY("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
+      if (!(total > 0)) { setMsg(SAY("The total is 0.", "المجموع صفر.", "کل میٹر صفر ہے۔")); return; }
       setBusy("final");
       // The measured m² become the subcontractor's work on this project (the same entry as "speak the meters").
       try {
@@ -287,15 +303,15 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const arrived = async () => {
     if (!sure) { setSure(true); return; }
     setSure(false);
-    if (!String(f.party || "").trim()) { setMsg(L("Write the supplier's name.", "اكتب اسم المورد.", "سپلائر کا نام لکھیں۔")); return; }
-    if (!(rate > 0)) { setMsg(L("Write the supplier's rate per m².", "اكتب سعر المورد للمتر المربع.", "سپلائر کا ریٹ فی میٹر لکھیں۔")); return; }
+    if (!String(f.party || "").trim()) { setMsg(SAY("Write the supplier's name.", "اكتب اسم المورد.", "سپلائر کا نام لکھیں۔")); return; }
+    if (!(rate > 0)) { setMsg(SAY("Write the supplier's rate per m².", "اكتب سعر المورد للمتر المربع.", "سپلائر کا ریٹ فی میٹر لکھیں۔")); return; }
     setBusy("arr"); setMsg("");
     try {
       let tid = f.txn_id || null;
       if (!added.current) { const r = await insert("txns", { type: "expense", project_id: f.project_id, split: [{ project_id: f.project_id, pct: 100 }], amount, description: `Stone on credit · ${String(f.party).trim()} · ${money(total)} m² × ${money(rate)}`, paid_on: new Date().toISOString().slice(0, 10), method: "Other", heard: f.heard || null, flags: [] }); added.current = true; tid = r.data?.id ?? null; }
       await update("site_sheets", f.id, { ...row("received"), txn_id: tid });
       setF((x: any) => ({ ...x, status: "received", txn_id: tid })); await reload(["site_sheets"]);
-      setMsg(L(`${money(amount)} SAR is now on ${f.party}'s account and in the project's costs.`, `${money(amount)} ريال على حساب ${f.party} وفي تكاليف المشروع.`, `${money(amount)} ریال ${f.party} کے کھاتے اور پراجیکٹ کے خرچے میں۔`));
+      setMsg(SAY(`${money(amount)} SAR is now on ${f.party}'s account and in the project's costs.`, `${money(amount)} ريال على حساب ${f.party} وفي تكاليف المشروع.`, `${money(amount)} ریال ${f.party} کے کھاتے اور پراجیکٹ کے خرچے میں۔`));
     } catch (e: any) { setMsg(e.message); }
     setBusy("");
   };
