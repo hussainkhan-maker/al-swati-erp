@@ -11,6 +11,7 @@ import { invoicesOf, openOldestFirst, spread } from "../lib/invoices";
 import { localAnswer, mentionedProject } from "../lib/localAnswer";
 import { speechLang } from "../lib/i18n";
 import { buildStatement, Doc, docHTML, makeAndShare, pdfChecks } from "../lib/pdf";
+import { materialPaper, paperHTML } from "../lib/paper";
 import { ai, supabase } from "../lib/supabase";
 import { Btn, Card, Checks, Field, Icon, Photo, Pill, Row, Select, Sheet, T, Table, useColors } from "../ui";
 import { LiveMeasure } from "./LiveMeasure";
@@ -84,7 +85,7 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
       if (a.intent === "statement") { onClose(); setTimeout(() => open("statement", a.statement || {}), 350); return; }
       if (a.intent === "mrn") {
         const lines = a.lines || [];
-        setMrn({ title: t("mrn") + " · " + pname(d, a.project_id), cols: [t("material"), t("qty"), t("unit")], rows: lines.map((l: any) => [l.name, Number(l.qty) || 0, l.unit || ""]), numCols: [1], sum: [[t("item"), String(lines.length)]], check: { col: 1, total: r2(lines.reduce((s: number, l: any) => s + (Number(l.qty) || 0), 0)) } });
+        setMrn({ paper: materialPaper(lines, "", pname(d, a.project_id)), title: t("mrn") + " · " + pname(d, a.project_id), cols: [t("material"), t("qty"), t("unit")], rows: lines.map((l: any) => [l.name, Number(l.qty) || 0, l.unit || ""]), numCols: [1], sum: [[t("item"), String(lines.length)]], check: { col: 1, total: r2(lines.reduce((s: number, l: any) => s + (Number(l.qty) || 0), 0)) } } as Doc);
         return;
       }
       if (!LABEL[a.intent] || (role === "supervisor" && !["progress", "expense"].includes(a.intent))) { setErr(t("notUnderstood")); return; }
@@ -174,7 +175,7 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
 
       {mrn && (() => { const html = docHTML(mrn, lang, profile.name), ch = pdfChecks(t, mrn, html); return <>
         <T size={17}>{parsed?.heard}</T><Checks title={t("checks")} list={ch} /><Table cols={mrn.cols} rows={mrn.rows} numeric={[1]} />
-        <Btn big kind="primary" icon={<Icon name="share" color={c.accentInk} />} title={t("pdf")} disabled={ch.some((x) => x.s === "bad")} onPress={() => makeAndShare(mrn, html)} />
+        <Btn big kind="primary" icon={<Icon name="share" color={c.accentInk} />} title={t("pdf")} disabled={ch.some((x) => x.s === "bad")} onPress={() => makeAndShare(mrn, (mrn as any).paper ? paperHTML((mrn as any).paper, profile.name) : html)} />
         <Btn title={t("no")} onPress={() => setMrn(null)} />
       </>; })()}
 
