@@ -21,6 +21,7 @@ import * as Eng from "./Engineer";
 import Prices from "./Prices";
 import Growth from "./Growth";
 import Inbox from "./Inbox";
+import { onPushOpen, registerWorker, setIconNumber } from "../lib/push";
 import Queries from "./Queries";
 import RFIs from "./RFIs";
 import Quotes from "./Quotes";
@@ -107,7 +108,16 @@ export default function Shell() {
   // Back from "Sign in with Google" (state "g.…", Search Console link, or "y.…", YouTube): open Growth, where that link is finished.
   const backState = Platform.OS === "web" ? new URLSearchParams(globalThis.location?.search || "").get("state") || "" : "";
   const toGrowth = /^[gy]\./.test(backState);   // "g." Search Console, "y." YouTube
-  const [tab, setTab] = useState(() => (backState && !toGrowth && tabs.some((x: any) => x.key === "queries") ? "queries" : tabs[0].key)), [sub, setSub] = useState<string | null>(() => (toGrowth && role === "admin" ? "growth" : null));
+  // A tapped phone notification opens the app on the page it names ("?go=inbox": Approvals).
+  const goTo = Platform.OS === "web" ? new URLSearchParams(globalThis.location?.search || "").get("go") || "" : "";
+  const [tab, setTab] = useState(() => (goTo && tabs.some((x: any) => x.key === goTo) ? goTo : backState && !toGrowth && tabs.some((x: any) => x.key === "queries") ? "queries" : tabs[0].key)), [sub, setSub] = useState<string | null>(() => (toGrowth && role === "admin" ? "growth" : null));
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    registerWorker();
+    if (goTo) try { const u = new URL(globalThis.location.href); u.searchParams.delete("go"); globalThis.history?.replaceState?.(null, "", u.toString()); } catch { /* keep the address */ }
+    return onPushOpen((k) => { if (tabs.some((x: any) => x.key === k)) { setSub(null); setTab(k); } });
+  }, []);
+  useEffect(() => { if (role === "admin") setIconNumber(inboxN); }, [inboxN]);
   const [locked, setLocked] = useState(true);
   const bgAt = useRef(0);
   const flows = useFlows();

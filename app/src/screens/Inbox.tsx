@@ -1,10 +1,11 @@
 // Approvals & Claude: what the growth agents and Claude propose waits here for the owner's yes,
 // and the owner writes here what he wants Claude to do. Only results are shown, never how an agent worked.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { stamp } from "../lib/fmt";
 import { supabase } from "../lib/supabase";
+import { PushState, pushState, testPush, turnOnPush } from "../lib/push";
 import { Btn, Card, DEEP, Empty, Field, Fold, H1, Pill, Rise, Row, Screen, T, Tabs, useColors, useWide } from "../ui";
 
 export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", claude: "Claude", owner: "You" };
@@ -18,6 +19,11 @@ export default function Inbox() {
   const withClaude = rows.filter((x) => (x.kind === "request" && ["waiting", "working"].includes(x.status)) || (x.kind !== "request" && ["approved", "working"].includes(x.status)));
   const done = rows.filter((x) => ["done", "rejected"].includes(x.status)).slice(0, 30);
   const [tab, setTab] = useState("waiting"), [busy, setBusy] = useState(""), [msg, setMsg] = useState(""), [ask, setAsk] = useState(""), [open, setOpen] = useState<string | null>(null);
+  // Phone notifications: on this phone or laptop, are they on, and what is needed to turn them on
+  const [ps, setPs] = useState<PushState>("unsupported");
+  useEffect(() => { pushState().then(setPs, () => {}); }, []);
+  const turnOn = async () => { setBusy("push"); setMsg(""); try { setPs(await turnOnPush()); } catch (e: any) { setMsg(e.message); } setBusy(""); };
+  const test = async () => { setBusy("push"); setMsg(""); try { const r = await testPush(); setMsg(r.phones ? "Test sent. It arrives in a few seconds." : "This phone is not on the list yet. Tap Turn on notifications again."); } catch (e: any) { setMsg(e.message); } setBusy(""); };
 
   const decide = async (x: any, yes: boolean) => {
     setBusy(x.id); setMsg("");
@@ -82,6 +88,16 @@ export default function Inbox() {
         <H1>Approvals & Claude</H1>
         <T muted>The main agent sends you only what is worth your yes, best first. Write below what you want done.</T>
       </View>
+      {ps === "unsupported" ? null : ps === "on" ? (
+        <Row wrap style={{ alignItems: "center" }}><Pill kind="good" text="Notifications are on for this phone" /><Btn title="Send a test" busy={busy === "push"} onPress={test} /></Row>
+      ) : (
+        <Card style={{ gap: 8 }}>
+          <T size={15} bold>Approve from your phone's notifications</T>
+          {ps === "home-screen" ? <T size={14}>On iPhone, notifications work for the app on your Home Screen. In Safari tap Share, then "Add to Home Screen". Open AL-Swati from the new icon, come back to Approvals and tap "Turn on notifications".</T>
+            : ps === "blocked" ? <T size={14}>Notifications are blocked for this app. On iPhone: Settings, Notifications, AL-Swati, Allow Notifications. Then open the app again.</T>
+            : <><T size={14}>When something waits for your yes, your phone shows it at once. Tap the notification and Approvals opens here.</T><Row><Btn kind="primary" title="Turn on notifications" busy={busy === "push"} onPress={turnOn} /></Row></>}
+        </Card>
+      )}
       <Card style={{ gap: 10 }}>
         <T size={15} bold>Tell Claude what to do</T>
         <Field multiline value={ask} onChange={setAsk} placeholder="Example: Add a page for Al Narjis district. Or: check why the calculator page lost visitors this week." />
