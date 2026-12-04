@@ -1,0 +1,28 @@
+-- A new video waiting for the owner's look shows in Approvals (and on his phone), like every other approval.
+create or replace function public.video_to_approvals() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'review' and (tg_op = 'INSERT' or old.status is distinct from 'review') then
+    if not exists (select 1 from agent_inbox where data->>'type' = 'video_review' and data->>'video_id' = new.id::text and status = 'waiting') then
+      insert into agent_inbox (source, kind, area, status, title, body, data)
+      values ('video', 'approval', 'website', 'waiting',
+        'Nayi video: ' || coalesce(nullif(new.title_ar, ''), nullif(new.title_en, ''), 'video'),
+        concat_ws(E'\n\n',
+          'YouTube title: ' || coalesce(new.youtube_title, new.title_en, ''),
+          'Approve karne pe YouTube pe agle slot pe public hogi (Itwar, Mangal, Jumeraat ya Hafta, shaam 7 baje). TikTok aur Instagram ki post agle social batch mein aayegi.',
+          'Pehle "Video dekhein" dabakar dekh lein: pathar, zawiye aur Arabic theek hain.'),
+        jsonb_build_object('type', 'video_review', 'video_id', new.id::text, 'benefit', 'Ek nayi maloomati video: YouTube, TikTok aur Instagram ke liye'));
+    end if;
+  elsif tg_op = 'UPDATE' and old.status = 'review' and new.status is distinct from 'review' then
+    -- decided in Growth, Videos (or here): the card closes by itself
+    update agent_inbox set status = case when new.status = 'skipped' then 'rejected' else 'done' end,
+      decided_at = coalesce(decided_at, now()),
+      result = coalesce(result, case when new.status in ('approved', 'scheduled', 'posted') then 'Approved.' when new.status = 'skipped' then 'Not posted.' else 'Sent back for a new version.' end)
+    where data->>'type' = 'video_review' and data->>'video_id' = new.id::text and status = 'waiting';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.video_to_approvals() from public, anon, authenticated;
+drop trigger if exists video_ideas_to_approvals on public.video_ideas;
+create trigger video_ideas_to_approvals after insert or update of status on public.video_ideas
+  for each row execute function public.video_to_approvals();

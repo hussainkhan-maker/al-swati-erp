@@ -21,7 +21,7 @@ import * as Eng from "./Engineer";
 import Prices from "./Prices";
 import Growth from "./Growth";
 import Inbox from "./Inbox";
-import { onPushOpen, registerWorker, setIconNumber } from "../lib/push";
+import { onPushOpen, registerWorker, setFocus, setIconNumber } from "../lib/push";
 import Queries from "./Queries";
 import RFIs from "./RFIs";
 import Quotes from "./Quotes";
@@ -110,12 +110,14 @@ export default function Shell() {
   const toGrowth = /^[gy]\./.test(backState);   // "g." Search Console, "y." YouTube
   // A tapped phone notification opens the app on the page it names ("?go=inbox": Approvals).
   const goTo = Platform.OS === "web" ? new URLSearchParams(globalThis.location?.search || "").get("go") || "" : "";
+  const goId = Platform.OS === "web" ? new URLSearchParams(globalThis.location?.search || "").get("id") || "" : "";
   const [tab, setTab] = useState(() => (goTo && tabs.some((x: any) => x.key === goTo) ? goTo : backState && !toGrowth && tabs.some((x: any) => x.key === "queries") ? "queries" : tabs[0].key)), [sub, setSub] = useState<string | null>(() => (toGrowth && role === "admin" ? "growth" : null));
   useEffect(() => {
     if (Platform.OS !== "web") return;
     registerWorker();
-    if (goTo) try { const u = new URL(globalThis.location.href); u.searchParams.delete("go"); globalThis.history?.replaceState?.(null, "", u.toString()); } catch { /* keep the address */ }
-    return onPushOpen((k) => { if (tabs.some((x: any) => x.key === k)) { setSub(null); setTab(k); } });
+    if (goId) setFocus(goId);
+    if (goTo) try { const u = new URL(globalThis.location.href); u.searchParams.delete("go"); u.searchParams.delete("id"); globalThis.history?.replaceState?.(null, "", u.toString()); } catch { /* keep the address */ }
+    return onPushOpen((k, id) => { if (id) setFocus(id); if (tabs.some((x: any) => x.key === k)) { setSub(null); setTab(k); } });
   }, []);
   useEffect(() => { if (role === "admin") setIconNumber(inboxN); }, [inboxN]);
   const [locked, setLocked] = useState(true);

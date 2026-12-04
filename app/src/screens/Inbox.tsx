@@ -1,21 +1,31 @@
 // Approvals & Claude: what the growth agents and Claude propose waits here for the owner's yes,
 // and the owner writes here what he wants Claude to do. Only results are shown, never how an agent worked.
 import React, { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Linking, Platform, Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { stamp } from "../lib/fmt";
 import { supabase } from "../lib/supabase";
-import { PushState, pushState, testPush, turnOnPush } from "../lib/push";
+import { PushState, getFocus, onFocus, pushState, testPush, turnOnPush } from "../lib/push";
 import { Btn, Card, DEEP, Empty, Field, Fold, H1, Pill, Rise, Row, Screen, T, Tabs, useColors, useWide } from "../ui";
 
-export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", social: "Social posts", claude: "Claude", owner: "You" };
+export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", social: "Social posts", video: "Videos", claude: "Claude", owner: "You" };
+const videoFn = async (body: any) => {
+  const { data, error } = await supabase.functions.invoke("video", { body });
+  if (error) { let m = error.message; try { const j = await (error as any).context?.json?.(); if (j?.error) m = j.error; } catch { /* keep */ } throw new Error(m); }
+  return data as any;
+};
+const riyadh = (iso: string) => { try { return new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return iso; } };
 const brain = async (body: any) => { const { data, error } = await supabase.functions.invoke("brain", { body }); if (error) throw new Error(error.message); if ((data as any)?.error) throw new Error((data as any).error); return data as any; };
 
 export default function Inbox() {
   const { d, reload, update, insert } = useData(); const c = useColors(); const wide = useWide();
   const rows = (d.agent_inbox || []) as any[];
   const state = ((d.preferences || []).find((p: any) => p.key === "brain_state")?.value || {}) as any;
-  const waiting = rows.filter((x) => x.kind !== "request" && x.status === "waiting").sort((a, b) => (Number(b.data?.score) || 0) - (Number(a.data?.score) || 0));
+  // a tapped notification puts its approval first, open
+  const [focus, setFocusId] = useState(getFocus());
+  useEffect(() => onFocus(setFocusId), []);
+  const waiting = rows.filter((x) => x.kind !== "request" && x.status === "waiting")
+    .sort((a, b) => (b.id === focus ? 1 : 0) - (a.id === focus ? 1 : 0) || (Number(b.data?.score) || 0) - (Number(a.data?.score) || 0));
   const withClaude = rows.filter((x) => (x.kind === "request" && ["waiting", "working"].includes(x.status)) || (x.kind !== "request" && ["approved", "working"].includes(x.status)));
   const done = rows.filter((x) => ["done", "rejected"].includes(x.status)).slice(0, 30);
   const [tab, setTab] = useState("waiting"), [busy, setBusy] = useState(""), [msg, setMsg] = useState(""), [ask, setAsk] = useState(""), [open, setOpen] = useState<string | null>(null);
@@ -32,6 +42,17 @@ export default function Inbox() {
         if (!yes && x.data.project_id) await update("projects", x.data.project_id, { status: "closed" });
         await update("agent_inbox", x.id, { status: yes ? "done" : "rejected", decided_at: new Date().toISOString(), result: yes ? "Kept. Fill in the details under Projects." : "Closed." });
         await reload(["agent_inbox", "projects"]);
+      } else if (x.data?.type === "video_review") {
+        // a new video: Approve sends it to YouTube for the next slot (as in Growth, Videos); Reject means it is not posted
+        if (yes) {
+          const r = await videoFn({ action: "approve", id: x.data.video_id, when: "slot" });
+          await update("agent_inbox", x.id, { status: "done", decided_at: new Date().toISOString(),
+            result: r?.ok ? `Approved. YouTube pe public: ${riyadh(r.publish_at)} (Riyadh). TikTok aur Instagram ki post agle social batch mein aayegi.` : "Approved. YouTube abhi nahi gaya: " + (r?.error || "") + ". App khud dobara koshish karega." });
+        } else {
+          await supabase.from("video_ideas").update({ status: "skipped", updated_at: new Date().toISOString() }).eq("id", x.data.video_id).eq("status", "review");
+          await update("agent_inbox", x.id, { status: "rejected", decided_at: new Date().toISOString(), result: "Not posted." });
+        }
+        await reload(["agent_inbox", "video_ideas"]);
       } else if (x.data?.type === "social_batch") {
         // Instagram, TikTok and LinkedIn posts: Approve is the go-ahead, and the Social posts agent schedules them on its next run
         await update("agent_inbox", x.id, yes
@@ -60,11 +81,18 @@ export default function Inbox() {
     setBusy("");
   };
 
+  const watch = async (x: any) => {
+    setBusy("v" + x.id); setMsg("");
+    try { const r = await videoFn({ action: "link", id: x.data.video_id }); if (r?.url) Platform.OS === "web" ? (globalThis as any).open?.(r.url, "_blank") : Linking.openURL(r.url); else setMsg(r?.error || "No video yet"); }
+    catch (e: any) { setMsg(e.message); }
+    setBusy("");
+  };
   const card = (x: any, i: number, actions: boolean) => {
-    const long = String(x.body || "").length > 260, isOpen = open === x.id;
+    const long = String(x.body || "").length > 260, tapped = actions && x.id === focus, isOpen = open === x.id || tapped;
     return (
       <Rise key={x.id} i={i}>
-        <Card style={{ gap: 10 }}>
+        <Card style={{ gap: 10, ...(tapped ? { borderWidth: 2, borderColor: c.accent } : {}) }}>
+          {tapped ? <Pill kind="acc" text="Aap ki manzoori chahiye" /> : null}
           <Row style={{ alignItems: "flex-start" }}>
             <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: DEEP.bg, alignItems: "center", justifyContent: "center" }}><T size={15} bold color={DEEP.glow}>{(WHO[x.source] || "A").slice(0, 1)}</T></View>
             <View style={{ flex: 1, gap: 2 }}>
@@ -79,9 +107,10 @@ export default function Inbox() {
             {long ? <T size={13} bold color={c.accent}>{isOpen ? "Show less" : "Read all"}</T> : null}
           </Pressable> : null}
           {x.result ? <View style={{ backgroundColor: c.sunk, borderRadius: 12, padding: 12 }}><T size={12} muted>Result</T><T size={14}>{x.result}</T></View> : null}
+          {actions && x.data?.type === "video_review" ? <Row wrap><Btn title="Video dekhein" busy={busy === "v" + x.id} onPress={() => watch(x)} /></Row> : null}
           {actions ? <Row wrap>
-            <Btn kind="primary" title="Approve" busy={busy === x.id} onPress={() => decide(x, true)} />
-            <Btn title="Reject" disabled={busy === x.id} onPress={() => decide(x, false)} />
+            <Btn kind="primary" big={tapped} title="Approve" busy={busy === x.id} onPress={() => decide(x, true)} />
+            <Btn big={tapped} title="Reject" disabled={busy === x.id} onPress={() => decide(x, false)} />
           </Row> : null}
         </Card>
       </Rise>

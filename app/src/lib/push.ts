@@ -75,12 +75,19 @@ export async function turnOffPush(): Promise<PushState> {
 }
 
 /** Tapping a notification while the app is open: the worker names the page to show. */
-export function onPushOpen(go: (key: string) => void) {
+export function onPushOpen(go: (key: string, id: string) => void) {
   if (Platform.OS !== "web" || !w.navigator?.serviceWorker) return () => {};
-  const h = (e: any) => { if (e?.data?.go) go(e.data.go); };
+  const h = (e: any) => { if (e?.data?.go) go(e.data.go, String(e.data.id || "")); };
   w.navigator.serviceWorker.addEventListener("message", h);
   return () => w.navigator.serviceWorker.removeEventListener("message", h);
 }
+
+/** The approval whose notification was tapped: Approvals shows it first, open, with its buttons. */
+let focusId = "";
+const focusSubs = new Set<(id: string) => void>();
+export function setFocus(id: string) { focusId = id; focusSubs.forEach((f) => f(id)); }
+export function getFocus() { return focusId; }
+export function onFocus(f: (id: string) => void) { focusSubs.add(f); return () => { focusSubs.delete(f); }; }
 
 /** The number on the app's Home Screen icon: approvals waiting. */
 export function setIconNumber(n: number) {
