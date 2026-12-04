@@ -5,10 +5,10 @@ import { Linking, Platform, Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { stamp } from "../lib/fmt";
 import { supabase } from "../lib/supabase";
-import { PushState, getFocus, onFocus, pushState, testPush, turnOnPush } from "../lib/push";
+import { PushState, getFocus, onFocus, pushState, setTarget, testPush, turnOnPush } from "../lib/push";
 import { Btn, Card, DEEP, Empty, Field, Fold, H1, Pill, Rise, Row, Screen, T, Tabs, useColors, useWide } from "../ui";
 
-export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", social: "Social posts", video: "Videos", claude: "Claude", owner: "You" };
+export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", social: "Social posts", video: "Videos", quote: "Quotations", site: "Site", claude: "Claude", owner: "You" };
 const videoFn = async (body: any) => {
   const { data, error } = await supabase.functions.invoke("video", { body });
   if (error) { let m = error.message; try { const j = await (error as any).context?.json?.(); if (j?.error) m = j.error; } catch { /* keep */ } throw new Error(m); }
@@ -17,7 +17,13 @@ const videoFn = async (body: any) => {
 const riyadh = (iso: string) => { try { return new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return iso; } };
 const brain = async (body: any) => { const { data, error } = await supabase.functions.invoke("brain", { body }); if (error) throw new Error(error.message); if ((data as any)?.error) throw new Error((data as any).error); return data as any; };
 
-export default function Inbox() {
+// Cards that only point to a screen: the decision is made there (money: the numbers and the payment terms are checked there).
+const OPENS: Record<string, { label: string; screen: string; target: string; key: string }> = {
+  open_quote: { label: "Quotation kholein", screen: "quotes", target: "quote", key: "quote_id" },
+  open_measure: { label: "Paimaish kholein", screen: "sheets", target: "sheet", key: "sheet_id" },
+};
+
+export default function Inbox({ go }: { go?: (k: string) => void }) {
   const { d, reload, update, insert } = useData(); const c = useColors(); const wide = useWide();
   const rows = (d.agent_inbox || []) as any[];
   const state = ((d.preferences || []).find((p: any) => p.key === "brain_state")?.value || {}) as any;
@@ -108,7 +114,9 @@ export default function Inbox() {
           </Pressable> : null}
           {x.result ? <View style={{ backgroundColor: c.sunk, borderRadius: 12, padding: 12 }}><T size={12} muted>Result</T><T size={14}>{x.result}</T></View> : null}
           {actions && x.data?.type === "video_review" ? <Row wrap><Btn title="Video dekhein" busy={busy === "v" + x.id} onPress={() => watch(x)} /></Row> : null}
-          {actions ? <Row wrap>
+          {actions && OPENS[x.data?.type] ? <Row wrap>
+            <Btn kind="primary" big={tapped} title={OPENS[x.data.type].label} onPress={() => { const o = OPENS[x.data.type]; setTarget(o.target, String(x.data[o.key] || "")); go?.(o.screen); }} />
+          </Row> : actions ? <Row wrap>
             <Btn kind="primary" big={tapped} title="Approve" busy={busy === x.id} onPress={() => decide(x, true)} />
             <Btn big={tapped} title="Reject" disabled={busy === x.id} onPress={() => decide(x, false)} />
           </Row> : null}

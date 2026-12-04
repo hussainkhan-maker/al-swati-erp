@@ -4,6 +4,7 @@
 //  • Subcontractor measurement → length × width − deduction per place, summed; "Final" adds the m² to that subcontractor on the project.
 import { say as speak, stopListening } from "../lib/talk";
 import React, { useEffect, useRef, useState } from "react";
+import { takeTarget } from "../lib/push";
 import { Pressable, View } from "react-native";
 import { useFlows } from "../components/Flows";
 import { Voice } from "../components/Voice";
@@ -103,6 +104,8 @@ export default function Sheets() {
   };
   const rows = ((d.site_sheets || []) as any[]).filter((x) => x.status !== "cancelled");
   const [pid, setPid] = useState(""), [edit, setEdit] = useState<any | null>(null);
+  const [goS] = useState(() => takeTarget("sheet")), shown = useRef(false); // opened once from its card in Approvals
+  useEffect(() => { if (!goS || shown.current) return; const x = (d.site_sheets || []).find((r: any) => r.id === goS); if (x) { shown.current = true; setEdit(x); } }, [goS, d.site_sheets]);
   const list = rows.filter((x) => !pid || x.project_id === pid);
   const owing = rows.filter((x) => x.kind === "material" && x.status === "final");
   // Stone on credit: what arrived (m² × rate) is owed to each supplier, less what was paid to him.

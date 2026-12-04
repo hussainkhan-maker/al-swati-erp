@@ -1,5 +1,6 @@
 // Quotations. Super-Admin builds and prices them; Abu's quotations appear live in his account; approval opens the project.
 import React, { useState } from "react";
+import { takeTarget } from "../lib/push";
 import { View } from "react-native";
 import { useData } from "../lib/data";
 import { ageDays, day, matchItems, money, num, r2, SAR, stamp } from "../lib/fmt";
@@ -56,7 +57,8 @@ export default function Quotes() {
   const [rfi, setRfi] = useState<any>(null); // RFI being written from this quotation
   const [prop, setProp] = useState<any>(null); // technical proposal for this quotation
   const minMargin = Number(margin.minimum_safe ?? Math.max(QUOTE_DEFAULTS.minMargin, Number(margin.minimum) || 0));
-  const list = (d.quotes || []).filter((q: any) => !isAbu || q.owner === "abu");
+  const [goQ] = useState(() => takeTarget("quote")); // opened from its card in Approvals
+  const list = (d.quotes || []).filter((q: any) => !isAbu || q.owner === "abu").sort((a: any, b: any) => (b.id === goQ ? 1 : 0) - (a.id === goQ ? 1 : 0));
 
   const hist = (q: any, text: string) => [...(q.history || []), `${stamp(Date.now())} ${text}`];
   const setStatus = async (q: any, s: string, extra: any = {}) => update("quotes", q.id, { status: s, history: hist(q, `status → ${s} (${role})`), ...extra });
@@ -125,7 +127,7 @@ export default function Quotes() {
         const dirty = !!eb[q.id] && sig(eb[q.id]) !== sig(q.lines || []); // unsaved changes only if something really differs
         const au = q.rfq?.audit;
         return (
-          <Card key={q.id}>
+          <Card key={q.id} style={q.id === goQ ? { borderWidth: 2, borderColor: c.accent } : undefined}>
             <Row><View style={{ flex: 1 }}><T bold size={17}>{q.title}</T><T muted size={13}>{q.client || ""} · {q.owner === "abu" ? (arUI ? "لأبو" : "For Abu") : "Own"} · {day(q.updated_at)}</T></View>
               {locked && <Pill kind="good" text="🔒 Approved & locked" />}
               <Pill kind={q.status === "Approved" ? "good" : q.status === "Lost" ? "bad" : "acc"} text={arUI ? AR[q.status] : q.status} /></Row>

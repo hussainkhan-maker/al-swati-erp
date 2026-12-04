@@ -89,6 +89,11 @@ export function setFocus(id: string) { focusId = id; focusSubs.forEach((f) => f(
 export function getFocus() { return focusId; }
 export function onFocus(f: (id: string) => void) { focusSubs.add(f); return () => { focusSubs.delete(f); }; }
 
+/** One item to open when its screen opens, chosen from an Approvals card ("quote" or "sheet"). Read once. */
+let target: { kind: string; id: string } | null = null;
+export function setTarget(kind: string, id: string) { target = { kind, id }; }
+export function takeTarget(kind: string) { if (target?.kind !== kind) return ""; const id = target.id; target = null; return id; }
+
 /** The number on the app's Home Screen icon: approvals waiting. */
 export function setIconNumber(n: number) {
   if (Platform.OS !== "web") return;

@@ -1,5 +1,6 @@
 // Super-Admin screens: dashboard, money, projects & subcontractors, people, team on site, audit log.
 import React, { useEffect, useMemo, useState } from "react";
+import { setFocus } from "../lib/push";
 import { Animated, Linking, Pressable, View } from "react-native";
 import { useFlows } from "../components/Flows";
 import { active, pname, useData } from "../lib/data";
@@ -234,16 +235,17 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
   const measWait = ((d.site_sheets || []) as any[]).filter((x) => x.kind === "measure" && x.status === "final").length;
   const openOrders = ((d.site_sheets || []) as any[]).filter((x) => x.kind === "material" && x.status === "final").length;
   const inboxWait = ((d.agent_inbox || []) as any[]).filter((x) => x.kind !== "request" && x.status === "waiting");
+  const cardsOf = (type: string) => inboxWait.filter((x) => x.data?.type === type).length; // already counted as a card in Approvals
   const brainState = ((d.preferences || []).find((p: any) => p.key === "brain_state")?.value || {}) as any;
   // Everything an agent has prepared and only the owner can release, in one list.
   const approvals = ([
-    { n: waitLock, text: waitLock === 1 ? "Quotation ready for Approve & Lock" : "Quotations ready for Approve & Lock", from: "Price agent and advisor", to: "quotes", go: "Quotations" },
+    { n: Math.max(0, waitLock - cardsOf("open_quote")), text: waitLock === 1 ? "Quotation ready for Approve & Lock" : "Quotations ready for Approve & Lock", from: "Price agent and advisor", to: "quotes", go: "Quotations" },
     { n: newQ, text: newQ === 1 ? "New client query to review" : "New client queries to review", from: "Intake and reading agents", to: "queries", go: "Queries" },
     { n: (d.rfis || []).filter((r: any) => r.status === "Draft").length, text: "RFI written, not sent", from: "Query organizer", to: "rfis", go: "RFIs" },
     { n: (d.suppliers || []).filter((x: any) => x.approved === false).length, text: "Suppliers found on the web, to approve", from: "Supplier finder", to: "suppliers", go: "Suppliers" },
     { n: (d.blog_posts || []).filter((x: any) => x.status === "Draft" && !x.area).length, text: "Blog drafts to read and publish", from: "Website (SEO) agent", to: "growth", go: "Read", tab: "blog" },
     { n: (d.blog_posts || []).filter((x: any) => x.status === "Draft" && x.area).length, text: "District page drafts to read and publish", from: "Website (SEO) agent", to: "growth", go: "Read", tab: "areas" },
-    { n: measWait, text: measWait === 1 ? "Measurement from site to approve" : "Measurements from site to approve", from: "Site supervisors", to: "sheets", go: "Open" },
+    { n: Math.max(0, measWait - cardsOf("open_measure")), text: measWait === 1 ? "Measurement from site to approve" : "Measurements from site to approve", from: "Site supervisors", to: "sheets", go: "Open" },
     { n: openOrders, text: openOrders === 1 ? "Order placed, invoice photo still missing" : "Orders placed, invoice photo still missing", from: "Site supervisors", to: "sheets", go: "Open" },
     { n: vidWait, text: vidWait === 1 ? "Video to review before it is posted" : "Videos to review before they are posted", from: "Video agent", to: "growth", go: "Watch", tab: "videos" },
   ] as { n: number; text: string; from: string; to: string; go: string; tab?: string }[]).filter((a) => a.n > 0);
@@ -253,6 +255,8 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
   const apN = approvals.reduce((s2, a) => s2 + a.n, 0) + inboxWait.length;
   const [deciding, setDeciding] = useState("");
   const decideInbox = async (x: any, yes: boolean) => {
+    // videos, social posts, quotations and measurements are decided in Approvals (they have their own steps): open it there
+    if (["video_review", "social_batch", "open_quote", "open_measure"].includes(x.data?.type)) { setFocus(x.id); go?.("inbox"); return; }
     setDeciding(x.id);
     try {
       // A project a staff member added by voice: yes keeps it (the owner then fills in its details under Projects), no closes it.
