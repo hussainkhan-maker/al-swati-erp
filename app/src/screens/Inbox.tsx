@@ -8,7 +8,7 @@ import { supabase } from "../lib/supabase";
 import { PushState, pushState, testPush, turnOnPush } from "../lib/push";
 import { Btn, Card, DEEP, Empty, Field, Fold, H1, Pill, Rise, Row, Screen, T, Tabs, useColors, useWide } from "../ui";
 
-export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", claude: "Claude", owner: "You" };
+export const WHO: Record<string, string> = { main: "Main agent", ranking: "Ranking agent", ideas: "Ideas agent", competitor: "Competitor agent", social: "Social posts", claude: "Claude", owner: "You" };
 const brain = async (body: any) => { const { data, error } = await supabase.functions.invoke("brain", { body }); if (error) throw new Error(error.message); if ((data as any)?.error) throw new Error((data as any).error); return data as any; };
 
 export default function Inbox() {
@@ -32,6 +32,12 @@ export default function Inbox() {
         if (!yes && x.data.project_id) await update("projects", x.data.project_id, { status: "closed" });
         await update("agent_inbox", x.id, { status: yes ? "done" : "rejected", decided_at: new Date().toISOString(), result: yes ? "Kept. Fill in the details under Projects." : "Closed." });
         await reload(["agent_inbox", "projects"]);
+      } else if (x.data?.type === "social_batch") {
+        // Instagram, TikTok and LinkedIn posts: Approve is the go-ahead, and the Social posts agent schedules them on its next run
+        await update("agent_inbox", x.id, yes
+          ? { status: "working", decided_at: new Date().toISOString(), result: "Approved. The posts get their times on the next run (within 12 hours)." }
+          : { status: "rejected", decided_at: new Date().toISOString(), result: "Not posted." });
+        await reload(["agent_inbox"]);
       } else {
         await update("agent_inbox", x.id, { status: yes ? "approved" : "rejected", decided_at: new Date().toISOString() });
         if (yes) await brain({ action: "apply", id: x.id }).catch(() => {});
