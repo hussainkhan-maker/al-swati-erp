@@ -599,7 +599,9 @@ Deno.serve(async (req) => {
       const row = { page: clean(p.page, 200), lang: p.lang === "ar" ? "ar" : "en", ref: clean(p.ref, 100), utm: clean(p.utm, 200), ip_hash };
       if (p.action === "event") {
         if (!["whatsapp", "call", "email", "estimate"].includes(p.kind)) return json({ error: "Unknown kind" }, 400); // estimate: the cost calculator was used
-        await db.from("web_events").insert({ ...row, kind: p.kind });
+        // a WhatsApp tap carries the reference code that ends the client's first message (W + 5 letters or digits)
+        const code = p.kind === "whatsapp" && /^W[0-9A-Z]{5}$/.test(String(p.code || "")) ? String(p.code) : null;
+        await db.from("web_events").insert({ ...row, kind: p.kind, ...(code ? { code } : {}) });
         return json({ ok: true });
       }
       if (p.hp) return json({ ok: true }); // the hidden field was filled: a bot

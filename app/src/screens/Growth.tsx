@@ -586,7 +586,7 @@ function SeoAutopilot({ onDraft }: { onDraft?: (p: any) => void }) {
   // Website leads and WhatsApp / call taps straight from the website's own counter (web_events), not the morning snapshot.
   const [ev, setEv] = useState<any[] | null>(null);
   const loadEv = async () => {
-    const { data } = await supabase.from("web_events").select("at, kind, page, ref").gte("at", new Date(Date.now() - 7 * 864e5).toISOString()).order("at", { ascending: false }).limit(2000);
+    const { data } = await supabase.from("web_events").select("at, kind, page, ref, code").gte("at", new Date(Date.now() - 7 * 864e5).toISOString()).order("at", { ascending: false }).limit(2000);
     if (data) setEv(data);
   };
   useEffect(() => { loadEv(); const i = setInterval(loadEv, 60000); return () => clearInterval(i); }, []);
@@ -621,6 +621,10 @@ function SeoAutopilot({ onDraft }: { onDraft?: (p: any) => void }) {
       ]} />}
       {msg ? <T size={13} muted>{msg}</T> : null}
     </Card>
+      {(ev || []).some((e: any) => e.kind === "whatsapp" && e.code) && <Fold title="WhatsApp from the website" sub="The client's first message ends with this code: it shows which page the chat came from" right={<Pill kind="acc" text={String((ev || []).filter((e: any) => e.kind === "whatsapp" && e.code).length)} />}>
+        <Table cols={["When", "Code", "Page", "Came from"]} rows={(ev || []).filter((e: any) => e.kind === "whatsapp" && e.code).slice(0, 15).map((e: any) => [
+          new Date(e.at).toLocaleString("en-GB", { timeZone: "Asia/Riyadh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), e.code, e.page || "-", from(e.ref)])} />
+      </Fold>}
       {(s?.summary?.striking || []).length > 0 && <Fold title="Searches close to page 1" sub="Where the website is near Google's first page" right={<Pill kind="acc" text={String(Math.min(8, s.summary.striking.length))} />}>
         <Table cols={["Search", "Position", "Seen", "Clicks", "Page", ""]} numeric={[1, 2, 3]} rows={s.summary.striking.slice(0, 8).map((x: any) => [x.q, String(x.pos), String(x.impr), String(x.clicks), x.page,
           <Btn key="b" kind="ghost" icon={<Icon name="spark" />} title="Boost to Top 3" busy={busy === "boost:" + x.q} disabled={!!busy || !x.page} onPress={() => boost(x)} />])} />
