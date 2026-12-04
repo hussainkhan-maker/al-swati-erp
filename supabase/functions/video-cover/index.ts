@@ -2,7 +2,8 @@
 //  • "cover_url" (only a run of the "Video" workflow of this repository, signed by GitHub): an upload address for videos/<id>.jpg,
 //    the cover the workflow renders next to each MP4 (video/render.py --thumb: the opening question over the clearest drawing).
 //  • "thumbs" (public, from the autopilot every 30 minutes): an approved video that is on YouTube and has a cover gets it as its
-//    thumbnail (3 tries each; YouTube allows custom thumbnails only on a channel verified by phone).
+//    thumbnail. YouTube allows custom thumbnails only on a channel verified by phone, so a refusal is tried again once a day
+//    (14 days at most). Covers made by hand for older videos live on the website: images/video-covers/<id>.jpg.
 //  • "share" (public): a 3-hour link to an approved video (scheduled or posted) and its cover, for posting it on TikTok or Instagram.
 // Nothing here makes a video public: YouTube still waits for the owner's Approve in Growth → Videos.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -15,7 +16,7 @@ const GH_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercont
 // The same Google sign-in client as the "video" function; the secret lives only in the server's secrets.
 const G_CLIENT = Deno.env.get("GOOGLE_OAUTH_CLIENT_ID") ?? "479124517333-jc3h1mj0gr1hstpkf8aorg2jof0efa04.apps.googleusercontent.com";
 const G_SECRET = Deno.env.get("GOOGLE_OAUTH_SECRET") ?? "";
-const APPROVED = ["scheduled", "posted"];
+const APPROVED = ["scheduled", "posted"], MAX_TRIES = 14, SITE_COVERS = "https://al-swaticontracting.com/images/video-covers/";
 
 /** Only a run of .github/workflows/video.yml on main of this repository: GitHub signs a token for each run. */
 async function isWorker(req: Request) {
@@ -37,14 +38,23 @@ async function ytToken() {
   return j.access_token as string;
 }
 
+/** The cover: the one the workflow rendered (storage), else one made by hand on the website. */
+async function cover(id: string): Promise<Blob | null> {
+  const { data } = await db.storage.from("videos").download(`${id}.jpg`);
+  if (data) return data;
+  const r = await fetch(SITE_COVERS + id + ".jpg").catch(() => null);
+  return r?.ok && (r.headers.get("content-type") || "").startsWith("image/jpeg") ? await r.blob() : null;
+}
+
 async function thumbs() {
+  const now = new Date().toISOString();
   const { data: rows } = await db.from("video_ideas").select("id, youtube_id, thumb_tries").in("status", APPROVED).not("youtube_id", "is", null)
-    .is("thumb_at", null).lt("thumb_tries", 3).order("approved_at", { ascending: false }).limit(3);
+    .is("thumb_at", null).lt("thumb_tries", MAX_TRIES).or(`thumb_next.is.null,thumb_next.lt.${now}`).order("approved_at", { ascending: false }).limit(4);
   const out: string[] = [];
   let token = "";
   for (const v of rows || []) {
-    const { data: blob } = await db.storage.from("videos").download(`${v.id}.jpg`);
-    if (!blob) { await db.from("video_ideas").update({ thumb_tries: 3, thumb_error: "no cover picture" }).eq("id", v.id); out.push("no cover " + v.id); continue; }
+    const blob = await cover(v.id);
+    if (!blob) { await db.from("video_ideas").update({ thumb_tries: MAX_TRIES, thumb_error: "no cover picture" }).eq("id", v.id); out.push("no cover " + v.id); continue; }
     try {
       token = token || await ytToken();
       const r = await fetch(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(v.youtube_id)}&uploadType=media`, {
@@ -52,7 +62,8 @@ async function thumbs() {
       if (!r.ok) throw new Error("YouTube " + r.status + ": " + (await r.text()).slice(0, 200));
       await db.from("video_ideas").update({ thumb_at: new Date().toISOString(), thumb_error: null }).eq("id", v.id); out.push("set " + v.id);
     } catch (e) {
-      await db.from("video_ideas").update({ thumb_tries: (v.thumb_tries || 0) + 1, thumb_error: String((e as Error).message).slice(0, 300) }).eq("id", v.id);
+      await db.from("video_ideas").update({ thumb_tries: (v.thumb_tries || 0) + 1, thumb_error: String((e as Error).message).slice(0, 300),
+        thumb_next: new Date(Date.now() + 20 * 3600e3).toISOString() }).eq("id", v.id);
       out.push("failed " + v.id);
     }
   }
