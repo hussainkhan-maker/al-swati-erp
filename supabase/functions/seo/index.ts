@@ -229,8 +229,36 @@ async function sitemap(): Promise<string[]> {
 }
 async function profile() {
   const { data } = await db.from("preferences").select("value").eq("key", "company_profile").maybeSingle();
-  return { name: "Al-Swati Contracting", phone: "+966 51 182 6313 (call / WhatsApp)", email: "info@al-swaticontracting.com", website: SITE, ...((data?.value as any) || {}) };
+  return { name: "Al-Swati Contracting", phone: "+966 51 182 6313 (call / WhatsApp)", website: SITE, ...((data?.value as any) || {}), email: "info@al-swaticontracting.com" }; // the public address, always
 }
+/** The owner's rules from the agents' handbook ("Company claims", "Engineering wording"), read on every run. */
+async function ownerRules(): Promise<string> {
+  const { data } = await db.from("preferences").select("value").eq("key", "agents_handbook").maybeSingle();
+  const t = String((data?.value as any)?.text || "");
+  const block = (h: string) => { const i = t.indexOf("\n## " + h); if (i < 0) return ""; const j = t.indexOf("\n## ", i + 4); return t.slice(i + 1, j < 0 ? undefined : j).trim(); };
+  return [block("Company claims"), block("Engineering wording")].filter(Boolean).join("\n\n");
+}
+// Words that say nothing about the topic (and the city, which every page has)
+const STOP = new Set(["the", "and", "for", "with", "how", "what", "which", "riyadh", "saudi", "arabia", "في", "من", "على", "الى", "إلى", "عن", "ما", "كيف", "هل", "مع", "الرياض", "السعودية"]);
+const words = (t: string) => String(t || "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").split(" ")
+  .map((w) => w.replace(/^(ال|وال|بال)(?=\p{L}{3})/u, "")).filter((w) => w.length > 2 && !STOP.has(w));
+/** The published article (same language, not a district or project page) that already answers this search, if any: the
+ *  search is close to its title, its main search phrase (first keyword) or the search it was written for. */
+function sameTopic(live: any[], q: string, ar: boolean) {
+  const want = new Set(words(q));
+  if (want.size < 2) return null;
+  let best: any = null, top = 0;
+  for (const p of live) {
+    if ((p.lang === "ar") !== ar || p.area || p.target_path || p.revision_of) continue;
+    for (const phrase of [p.title, p.keywords?.[0], p.boost_query].filter(Boolean)) {
+      const have = new Set(words(phrase)), hit = [...want].filter((w) => have.has(w)).length;
+      const score = hit / new Set([...want, ...have]).size; // overlap of the two word sets
+      if (hit >= 2 && score > top) { top = score; best = p; }
+    }
+  }
+  return top >= 0.6 ? best : null;
+}
+
 
 /** Weekly: the report for the owner and the 2 blog topics (1 English, 1 Arabic) taken from real searches. */
 async function weekly(s: any) {
@@ -246,7 +274,7 @@ Pages already on the website: ${urls.join(" ").slice(0, 3000)}
 Blog posts already written: ${JSON.stringify((posts || []).map((p: any) => p.title)).slice(0, 2500)}
 
 1) Write the owner's weekly SEO report in ROMAN URDU (Urdu written in English letters, like \"Is hafte Google par 12 clicks aaye, pichle mahine se 3 zyada\"), never in English sentences. Numbers as digits, at most 5 short lines: how the website did (clicks, impressions, average position, change), the 2-3 searches closest to page 1, website leads, and the 2 blog drafts you will write this week. Do not promise any other work. Use only the numbers above.
-2) Choose exactly 2 new blog topics, 1 English and 1 Arabic, that target real searches above (prefer phrases with impressions at position 5-30) and are not already covered by a page or post. With no data yet, choose phrases clients in Riyadh really type when they need a stone, marble, granite or porcelain cladding contractor (facades and walls, mechanical dry-fix fixing). Every topic must be about cladding of facades or walls with natural stone, marble, granite or porcelain, or about mechanical (dry-fix) fixing - never about flooring, floor tiles, paving, stairs or countertops, even if such searches appear above. Practical and useful, never clickbait.
+2) Choose exactly 2 new blog topics, 1 English and 1 Arabic, that target real searches above (prefer phrases with impressions at position 5-30) and are not already covered by a page or post (a topic whose main search an existing page or post already answers is NOT new: pick another). For the Arabic topic prefer a question people type (كم سعر، كيف، ما هو، ما الفرق، هل) - AI assistants and Google answer those from pages that answer them directly. With no data yet, choose phrases clients in Riyadh really type when they need a stone, marble, granite or porcelain cladding contractor (facades and walls, mechanical dry-fix fixing). Every topic must be about cladding of facades or walls with natural stone, marble, granite or porcelain, or about mechanical (dry-fix) fixing - never about flooring, floor tiles, paving, stairs or countertops, even if such searches appear above. Practical and useful, never clickbait.
 Return JSON only: {"report":"<lines separated by \\n>","topics":[{"title":"","lang":"en|ar","keyword":"<main search phrase>","why":"<one line, Roman Urdu>"}]}`, { max: 1500 }));
   s.report = { at: new Date().toISOString(), text: String(out.report || "").slice(0, 1200) };
   s.queue = (out.topics || []).filter((t: any) => t?.title).slice(0, 2).map((t: any) => ({ title: clean(t.title, 120), lang: t.lang === "ar" ? "ar" : "en", keyword: clean(t.keyword || t.title, 100), why: clean(t.why, 200) }));
@@ -257,12 +285,16 @@ Return JSON only: {"report":"<lines separated by \\n>","topics":[{"title":"","la
 async function draftOne(s: any) {
   const t = s.queue?.[0];
   if (!t) return null;
+  // never a second page on the same search: a topic that a published article already answers is dropped
+  const { data: live } = await db.from("blog_posts").select("title, slug, lang, keywords, boost_query, area, target_path, revision_of").in("status", ["Published", "Draft"]);
+  const dup = sameTopic(live || [], t.keyword || t.title, t.lang === "ar") || sameTopic(live || [], t.title, t.lang === "ar");
+  if (dup) { s.queue = s.queue.slice(1); return "skipped (already covered by: " + dup.title + ")"; }
   const urls = (await sitemap()).filter((u) => (t.lang === "ar") === u.includes("/ar/") || (t.lang === "ar" && /\/ar$/.test(u)));
-  const p = await profile();
+  const p = await profile(), rules = await ownerRules();
   const txt = await write("blog", `Write a helpful blog post in ${t.lang === "ar" ? "Arabic (Modern Standard Arabic, natural for Saudi readers)" : "English"} for the website of this company.
 Company facts (the ONLY facts you may state about the company; never invent projects, clients, years, numbers, certificates, awards or prices): ${JSON.stringify(p)}
 Topic: "${t.title}". Main search phrase (people really search this on Google): "${t.keyword}".
-Rules: stay on cladding of facades and walls and its mechanical fixing; never present flooring, floor tiles or paving as the company's work. Before the closing contact section, add a section "## Frequently asked questions" (in an Arabic post: "## الأسئلة الشائعة") with 3-4 questions clients really ask about this topic, each written as "### <question>" followed by a 1-3 sentence answer that repeats only facts from the article (the website turns this section into FAQ data for Google). 700-1000 words, clear headings (##), short paragraphs, practical advice for Saudi conditions (heat, sand, Saudi Building Code where relevant - only say what you are sure of; if you mention a standard or figure, check it with search). Use the search phrase naturally in the title, the first paragraph and one heading; no keyword stuffing. Where it truly helps the reader, link 2-3 of these pages of the company website as markdown links with the exact URL: ${urls.slice(0, 40).join(" ")}. End with a short, honest call to contact the company with the phone/WhatsApp and email above. Plain, human tone; no hype words like "best", "No. 1", "leading".
+${rules ? "OWNER'S RULES (they beat everything else here):\n" + rules + "\n" : ""}${t.lang === "ar" ? "Arabic terms, exactly: دبابيس PEN، زوايا Up-Down، مجاري C-Channel، نظام Kerf، مرساة Undercut. Links go to the Arabic pages (/ar/...).\n" : ""}Rules: stay on cladding of facades and walls and its mechanical fixing; never present flooring, floor tiles or paving as the company's work. Begin the post with a direct answer to the main search in 2 sentences (no heading before it): Google and AI assistants quote that opening. Before the closing contact section, add a section "## Frequently asked questions" (in an Arabic post: "## الأسئلة الشائعة") with 3-4 questions clients really ask about this topic, each written as "### <question>" followed by a 1-3 sentence answer that repeats only facts from the article (the website turns this section into FAQ data for Google). 700-1000 words, clear headings (##), short paragraphs, practical advice for Saudi conditions (heat, sand, Saudi Building Code where relevant - only say what you are sure of; if you mention a standard or figure, check it with search). Use the search phrase naturally in the title, the first paragraph and one heading; no keyword stuffing. Where it truly helps the reader, link 2-3 of these pages of the company website as markdown links with the exact URL: ${urls.slice(0, 40).join(" ")}. End with a short, honest call to contact the company with the phone/WhatsApp and email above. Plain, human tone; no hype words like "best", "No. 1", "leading".
 Answer in exactly this format and nothing else:
 TITLE: <max 60 characters>
 SLUG: <latin lowercase words with dashes, in English even for Arabic posts>
@@ -365,7 +397,7 @@ async function tick(force: string | false) {
   // 5. One blog draft a day from the queue, while the owner keeps up with reading them
   const { count: waiting } = await db.from("blog_posts").select("id", { count: "exact", head: true }).eq("status", "Draft").eq("source", "autopilot");
   if (!busy && s.queue?.length && (waiting ?? 0) < MAX_WAITING_DRAFTS && (force || !s.last_draft || Date.now() - Date.parse(s.last_draft) > 20 * H)) {
-    try { const t = await draftOne(s); if (t) { done.push("draft: " + t); busy = true; } }
+    try { const t = await draftOne(s); if (t) { done.push("draft: " + t); busy = !t.startsWith("skipped"); } }
     catch (e) { items.push({ level: "warn", text: "SEO: blog draft nahi bana - " + String((e as Error).message).slice(0, 100) }); }
   }
   const { count: drafts } = await db.from("blog_posts").select("id", { count: "exact", head: true }).eq("status", "Draft").eq("source", "autopilot");
@@ -379,6 +411,11 @@ async function tick(force: string | false) {
       s.last_videos = new Date().toISOString();
       if ((open ?? 0) < MIN_VIDEO_IDEAS) { const k = await videoIdeas(2, "weekly", s); done.push(`video ideas: ${k}`); items.push({ level: "warn", text: `Videos: ${k} naye video ideas tayyar - Growth → Videos mein script aur caption dekhein` }); }
     } catch (e) { items.push({ level: "warn", text: "Videos: ideas nahi bane - " + String((e as Error).message).slice(0, 100) }); }
+  }
+  // 8. Google's own index state for every page in the sitemap (the hand-made pages too, not only blog posts)
+  if (!busy) {
+    try { const n = await inspectSome(8); if (n) done.push(`google index checks: ${n}`); }
+    catch (e) { done.push("google index checks failed: " + String((e as Error).message).slice(0, 100)); }
   }
   s.items = items.slice(0, 10);
   s.done = done;
@@ -428,6 +465,24 @@ async function inspect(tok: string, url: string) {
   return { google_state: clean(x.coverageState || x.indexingState, 120) || null, google_verdict: clean(x.verdict, 20) || null,
     google_crawled_at: x.lastCrawlTime || null, google_checked_at: now, google_error: null };
 }
+/** Asks Google (URL Inspection) about a few sitemap pages per run: pages never checked first, then pages not checked for
+ *  7 days. A page in the sitemap without a row gets one. Google allows 2,000 checks a day; this uses about 10. */
+async function inspectSome(max: number) {
+  const tok = await googleToken().catch(() => null);
+  if (!tok) return 0;
+  const urls = [...new Set((await sitemap()).map(pageUrl).filter((u) => u && !u.endsWith("/sitemap.xml")))];
+  if (!urls.length) return 0;
+  const { data: rows } = await db.from("index_status").select("url, google_checked_at").in("url", urls);
+  const when = new Map((rows || []).map((r: any) => [r.url, r.google_checked_at as string | null]));
+  const missing = urls.filter((u) => !when.has(u));
+  if (missing.length) await db.from("index_status").upsert(missing.map((url) => ({ url, updated_at: new Date().toISOString() })), { onConflict: "url", ignoreDuplicates: true });
+  const stale = Date.now() - 7 * D;
+  const due = [...urls.filter((u) => !when.get(u)), ...urls.filter((u) => when.get(u) && Date.parse(when.get(u)!) < stale).sort((a, b) => Date.parse(when.get(a)!) - Date.parse(when.get(b)!))];
+  let n = 0;
+  for (const url of due.slice(0, max)) { await db.from("index_status").upsert({ url, ...(await inspect(tok, url)), updated_at: new Date().toISOString() }, { onConflict: "url" }); n++; }
+  return n;
+}
+
 /** IndexNow for these addresses, one sitemap resubmit for Google (at most every 10 minutes from the build), saved for Growth. */
 async function sendPings(urls: string[], by: "build" | "erp") {
   if (!urls.length) return { ok: true, sent: 0 };

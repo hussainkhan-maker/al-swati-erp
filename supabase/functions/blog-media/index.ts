@@ -63,6 +63,33 @@ async function geminiText(prompt: string, max: number) {
 const COMPANY = "Al-Swati Contracting, a contractor for natural stone, marble, granite and porcelain cladding of facades and walls, installed with mechanical (dry-fix) fixing systems, in Saudi Arabia (Riyadh, Dammam, Al-Ahsa). The company does NOT do flooring";
 const NO_FLOORING = "- The company does not do flooring, floor tiles or paving. If the article offers flooring as a service of the company, leave that part out; never add anything about flooring.";
 
+/** The owner's rules from the agents' handbook (preferences.agents_handbook), read on every call so a change there reaches
+ *  every text this function writes: the "Company claims" and "Engineering wording" blocks, word for word. */
+let RULES: string | null = null;
+async function rules(): Promise<string> {
+  if (RULES !== null) return RULES;
+  const { data } = await db.from("preferences").select("value").eq("key", "agents_handbook").maybeSingle();
+  const t = String((data?.value as any)?.text || "");
+  const block = (h: string) => { const i = t.indexOf("\n## " + h); if (i < 0) return ""; const j = t.indexOf("\n## ", i + 4); return t.slice(i + 1, j < 0 ? undefined : j).trim(); };
+  RULES = [block("Company claims"), block("Engineering wording")].filter(Boolean).join("\n\n");
+  return RULES;
+}
+const rulesFor = async () => { const r = await rules(); return r ? `\nOWNER'S RULES (these beat anything in the article; fix any sentence that breaks them):\n${r}\n` : ""; };
+// Arabic words the owner uses (and Saudi clients search), the same in every Arabic text
+const AR_TERMS = `- Arabic terms, exactly: دبابيس PEN، زوايا Up-Down، مجاري C-Channel، نظام Kerf، مرساة Undercut، انكر (wall anchor). Brackets: «ستانلس ستيل أو حديد مجلفن على الساخن حسب مواصفة المشروع». Warranty, only: «ضمان مكتوب على التنفيذ لمدة 5 سنوات، مصدّق من الغرفة التجارية، تصدره شركة المقاولات». Experience: «أكثر من 500 مشروع من الخبرة منذ 1994». Email: info@al-swaticontracting.com.`;
+const SITE_URL = "https://al-swaticontracting.com";
+/** Links to the company's own pages point to the page in the article's language (/ar/… for Arabic), when that page exists. */
+async function langLinks(body: string, ar: boolean): Promise<string> {
+  let pages: Set<string>;
+  try { const t = await (await fetch(SITE_URL + "/sitemap.xml", { signal: AbortSignal.timeout(8000) })).text(); pages = new Set([...t.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1].replace(SITE_URL, ""))); }
+  catch { return body; }
+  return body.replace(/\]\((?:https?:\/\/(?:www\.)?al-swaticontracting\.com)?(\/[^)\s#?]*)([#?][^)\s]*)?\)/g, (m, p: string, rest = "") => {
+    const isAr = p === "/ar/" || p.startsWith("/ar/");
+    const other = ar ? (isAr ? p : "/ar" + p) : (isAr ? p.replace(/^\/ar/, "") || "/" : p);
+    return other !== p && pages.has(other) ? `](${other}${rest})` : m;
+  });
+}
+
 async function twinWrite(prompt: string) {
   let out: any;
   try { out = parsePost(await (CLAUDE_KEY ? claude(prompt, 8000) : geminiText(prompt, 8000))); }
@@ -81,9 +108,12 @@ Rules:
 ${NO_FLOORING}
 - Keep the FAQ section: its heading becomes "## الأسئلة الشائعة" in Arabic or "## Frequently asked questions" in English, and every question stays a "### " heading followed by its answer.
 - Keep the markdown: "## " headings, "- " bullets, **bold**. Short paragraphs.
-- Phone numbers, emails and website links stay exactly as they are (digits stay Western, e.g. 0511826313).
+- Phone numbers stay exactly as they are (digits stay Western, e.g. 0511826313); every email address becomes info@al-swaticontracting.com.
+- Links to pages of the company website point to their Arabic page: /stone-cladding-riyadh/ becomes /ar/stone-cladding-riyadh/, /blog/x/ becomes /ar/blog/x/.
+${AR_TERMS}
 - Title: at most 60 characters, with the main Arabic search phrase. Search description: 120-155 characters.
 - keywords: 3-6 Arabic phrases people in Saudi Arabia type into Google for this topic.
+${await rulesFor()}
 Answer in exactly this form and nothing else:
 TITLE: <Arabic title>
 META: <Arabic search description>
@@ -97,7 +127,9 @@ DESCRIPTION: ${post.meta_description || ""}
 KEYWORDS: ${(post.keywords || []).join(", ")}
 ---
 ${String(post.body || "").slice(0, 16000)}`;
-  return twinWrite(prompt);
+  const out = await twinWrite(prompt);
+  out.body = await langLinks(String(out.body), true);
+  return out;
 }
 
 // ───────── English twin of an Arabic post ─────────
@@ -110,9 +142,10 @@ Rules:
 ${NO_FLOORING}
 - Keep the FAQ section: its heading becomes "## الأسئلة الشائعة" in Arabic or "## Frequently asked questions" in English, and every question stays a "### " heading followed by its answer.
 - Keep the markdown: "## " headings, "- " bullets, **bold**. Short paragraphs.
-- Phone numbers, emails and website links stay exactly as they are; a link to an Arabic page (/ar/...) may become the same page without /ar.
+- Phone numbers stay exactly as they are; every email address becomes info@al-swaticontracting.com; a link to an Arabic page (/ar/...) becomes the same page without /ar.
 - Title: at most 60 characters, with the main English search phrase. Search description: 120-155 characters.
 - keywords: 3-6 English phrases people in Saudi Arabia type into Google for this topic.
+${await rulesFor()}
 Answer in exactly this form and nothing else:
 TITLE: <English title>
 META: <English search description>
@@ -126,7 +159,9 @@ DESCRIPTION: ${post.meta_description || ""}
 KEYWORDS: ${(post.keywords || []).join("، ")}
 ---
 ${String(post.body || "").slice(0, 16000)}`;
-  return twinWrite(prompt);
+  const out = await twinWrite(prompt);
+  out.body = await langLinks(String(out.body), false);
+  return out;
 }
 const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
 
@@ -277,12 +312,35 @@ function pageText(html: string) {
   return { title, meta_description: meta("description"), body, image: img ? (img.startsWith("/") ? SITE + img : img) : null, image_alt: title };
 }
 
+// Words that say nothing about the topic (and the city, which every page has)
+const STOP = new Set(["the", "and", "for", "with", "how", "what", "which", "riyadh", "saudi", "arabia", "في", "من", "على", "الى", "إلى", "عن", "ما", "كيف", "هل", "مع", "الرياض", "السعودية"]);
+const words = (t: string) => String(t || "").toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").split(" ")
+  .map((w) => w.replace(/^(ال|وال|بال)(?=\p{L}{3})/u, "")).filter((w) => w.length > 2 && !STOP.has(w));
+/** The published article (same language, not a district or project page) that already answers this search, if any: the
+ *  search is close to its title, its main search phrase (first keyword) or the search it was written for. */
+function sameTopic(live: any[], q: string, ar: boolean) {
+  const want = new Set(words(q));
+  if (want.size < 2) return null;
+  let best: any = null, top = 0;
+  for (const p of live) {
+    if ((p.lang === "ar") !== ar || p.area || p.target_path || p.revision_of) continue;
+    for (const phrase of [p.title, p.keywords?.[0], p.boost_query].filter(Boolean)) {
+      const have = new Set(words(phrase)), hit = [...want].filter((w) => have.has(w)).length;
+      const score = hit / new Set([...want, ...have]).size; // overlap of the two word sets
+      if (hit >= 2 && score > top) { top = score; best = p; }
+    }
+  }
+  return top >= 0.6 ? best : null;
+}
 async function boost(b: any) {
   const q = String(b.query || "").trim().slice(0, 200), path = normPath(b.page || "");
   if (!q || !b.page) throw new Error("Pick a search from the list first.");
   const ar = path.startsWith("/ar/"), main = MAIN_PAGES.has(path);
   const { data: live } = await db.from("blog_posts").select("*").eq("status", "Published");
-  const orig = (live || []).find((p: any) => pathOfPost(p) === path) || null;
+  // A main page stays as it is. A boost for it writes a new article only when no published article already answers this
+  // search: otherwise that article is upgraded at its own address (never a second page on the same topic).
+  const orig = (live || []).find((p: any) => pathOfPost(p) === path) || (main ? sameTopic(live || [], q, ar) : null) || null;
+  const sameNote = orig && pathOfPost(orig) !== path ? `An article on this search already exists (${pathOfPost(orig)}), so that article is upgraded instead of writing a second one. ` : "";
   let cur: any;
   if (orig) cur = { title: orig.title, meta_description: orig.meta_description, body: orig.body, image: orig.image_url, image_alt: orig.image_alt };
   else {
@@ -312,6 +370,7 @@ ${NO_FLOORING}
 - Add a section "## ${faqHead}" with exactly 5 questions that Riyadh villa owners and commercial contractors really ask about this search, each written as "### <question>" followed by a 2-3 sentence answer (facts only from this page and the company facts).
 - Link from the text, with natural words, to: ${links.map(([p, t]) => `[${t}](${p})`).join(", ")} - use these exact paths.
 - End with a short contact paragraph (phone / WhatsApp / email from the facts).
+- Begin with a direct answer to the search in 2 sentences (what it is or what it costs, and what decides it), then the rest of the page - search engines and AI assistants quote that opening.
 - Start with the first paragraph of the article: no "# " title, no back link and no date, category or author line - the website adds those itself.
 - Title: at most 60 characters, with the search phrase, without the company name (the website adds it). Search description: 120-155 characters, with the search phrase. Keywords: 4-8 search phrases.
 Answer in exactly this form and nothing else:
@@ -321,7 +380,8 @@ KEYWORDS: <phrase>, <phrase>, <phrase>
 ---
 <the whole page in markdown>
 
-CURRENT PAGE (${SITE}${path}):
+${ar ? AR_TERMS + "\n" : ""}${await rulesFor()}
+CURRENT PAGE (${SITE}${orig ? pathOfPost(orig) : path}):
 TITLE: ${cur.title}
 DESCRIPTION: ${cur.meta_description || ""}
 ---
@@ -334,7 +394,7 @@ ${String(cur.body || "").slice(0, 14000)}`;
   if (!out.title || body.split(/\s+/).length < 450) throw new Error("The upgraded page came back too short. Try again.");
   const rnd = Date.now().toString(36).slice(-4);
   let slug: string, target_path: string | null = null, revision_of: string | null = null, note: string;
-  if (orig) { revision_of = orig.id; slug = `${String(orig.slug).replace(/-ar$/, "").slice(0, 60)}-top3-${rnd}${ar ? "-ar" : ""}`; note = "Publish copies this text into the live post (same address) and refreshes its other-language version."; }
+  if (orig) { revision_of = orig.id; slug = `${String(orig.slug).replace(/-ar$/, "").slice(0, 60)}-top3-${rnd}${ar ? "-ar" : ""}`; note = sameNote + "Publish copies this text into the live post (same address) and refreshes its other-language version."; }
   else if (main) { slug = `${slugify(out.title) || "post-" + rnd}${ar ? "-ar" : ""}`; note = `${path} is a main page and stays as it is: this is a new article aimed at "${q}".`; }
   else { target_path = path; slug = `upgrade-${path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 60)}-${rnd}`; note = `Publish replaces the live page ${path} with this version (same address). Unpublish puts the old page back.`; }
   if (!main) { // one waiting upgrade per page: a new boost replaces the older draft
