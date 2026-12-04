@@ -16,13 +16,13 @@ def oidc():
     return json.load(urllib.request.urlopen(req, timeout=30))['value']
 
 
-def call(body):
-    req = urllib.request.Request(URL + '/functions/v1/video', data=json.dumps(body).encode(), method='POST',
+def call(body, fn='video'):
+    req = urllib.request.Request(URL + '/functions/v1/' + fn, data=json.dumps(body).encode(), method='POST',
                                  headers={'authorization': 'Bearer ' + ANON, 'apikey': ANON, 'content-type': 'application/json', 'x-github-oidc': oidc()})
     try:
         return json.load(urllib.request.urlopen(req, timeout=120))
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f'video function {e.code}: {e.read().decode()[:300]}')
+        raise RuntimeError(f'{fn} function {e.code}: {e.read().decode()[:300]}')
 
 
 def pictures():
@@ -63,6 +63,14 @@ def main():
         with open(out, 'rb') as f:
             req = urllib.request.Request(up, data=f.read(), method='PUT', headers={'content-type': 'video/mp4', 'x-upsert': 'true'})
         urllib.request.urlopen(req, timeout=300).read()
+        try:   # the cover picture (YouTube thumbnail); a failure here never stops the video
+            cov = os.path.join(HERE, 'cover.jpg'); info.update(render.thumb(job['plan'] or {}, cov))
+            up = call({'action': 'cover_url', 'id': job['id']}, 'video-cover')['url']
+            with open(cov, 'rb') as f:
+                req = urllib.request.Request(up, data=f.read(), method='PUT', headers={'content-type': 'image/jpeg', 'x-upsert': 'true'})
+            urllib.request.urlopen(req, timeout=120).read(); info['thumb'] = True
+        except Exception:
+            traceback.print_exc()
         call({'action': 'done', 'id': job['id'], 'ok': True, **info})
         print('done', info)
     except Exception as e:

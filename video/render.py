@@ -5,6 +5,7 @@
 # way since 26 Nov 2026), or a picture or a clip from a link. See sample-plan.json. The brand end card is added when it is missing.
 #   python3 render.py plan.json out.mp4              the whole video
 #   python3 render.py plan.json chk --at 1.0,5.2     only these moments, as chk_<t>.jpg (for checking)
+#   python3 render.py plan.json cover.jpg --thumb     the cover picture (thumbnail) for YouTube
 # Needs: ffmpeg, numpy, scipy, pillow, playwright (chromium), and the fonts in video/fonts (the workflow downloads them).
 import io, json, os, subprocess, sys, hashlib, urllib.request
 import numpy as np
@@ -195,7 +196,44 @@ class Renderer:
         self.b.close(); self.p.stop()
 
 
+def thumb_plan(plan):
+    """The cover picture: the video's opening question over its clearest drawing (a ready scene from the middle of the steps).
+    Returns a small plan and the moment to take: the drawing has arrived and the text has not started to leave."""
+    shots = check(plan)
+    hook = next((s for s in shots if s['text']['style'] == 'hook'), shots[0])
+    steps = [s for s in shots if s['text']['style'] == 'step']
+    ready = [s for s in steps if s['bg'].get('scene')]
+    pool = (ready if len(ready) >= 2 else steps) or [hook]
+    pick = pool[2 * len(pool) // 3]   # late in the steps, where the drawing shows the whole system
+    n = (plan.get('thumb') or {}).get('shot')   # the plan may name the shot itself: "thumb": {"shot": <index in shots>}
+    if isinstance(n, int) and 0 <= n < len(shots) and shots[n]['text']['style'] != 'brand': pick = shots[n]
+    one = {'bg': pick['bg'], 'text': hook['text'], 'dur': max(pick['dur'], hook['dur'])}
+    return {'shots': [one, {'bg': pick['bg'], 'text': {'style': 'brand'}, 'dur': 12}]}, one['dur'] - 0.6
+
+
+def thumb(plan, out):
+    """Saves the cover as a 1080x1920 JPEG (YouTube allows at most 2 MB) with the logo at the foot."""
+    p, T = thumb_plan(plan)
+    r = Renderer(p)
+    try: im = Image.fromarray(r.at(T)).convert('RGBA')
+    finally: r.close()
+    band = np.zeros((H, W, 4), np.uint8)
+    k = np.clip((np.arange(H) - (H - 330)) / 330, 0, 1) ** 1.4   # a soft dark foot so the logo reads on any drawing
+    band[..., 3] = (k * 225).astype(np.uint8)[:, None]
+    im = Image.alpha_composite(im, Image.fromarray(band, 'RGBA'))
+    logo = Image.open(os.path.join(HERE, 'logo.png')).convert('RGBA'); lw = 440
+    logo = logo.resize((lw, round(logo.height * lw / logo.width)), Image.LANCZOS)
+    im.alpha_composite(logo, ((W - lw) // 2, H - 70 - logo.height))
+    im = im.convert('RGB')
+    for q in (88, 80, 72):
+        im.save(out, 'JPEG', quality=q, optimize=True, progressive=True)
+        if os.path.getsize(out) < 1_900_000: break
+    return {'thumb_bytes': os.path.getsize(out)}
+
+
 if __name__ == '__main__':
+    if '--thumb' in sys.argv:   # python3 render.py plan.json cover.jpg --thumb
+        print(json.dumps(thumb(json.load(open(sys.argv[1])), sys.argv[2]))); sys.exit(0)
     plan = json.load(open(sys.argv[1])); r = Renderer(plan)
     try:
         if '--at' in sys.argv:
