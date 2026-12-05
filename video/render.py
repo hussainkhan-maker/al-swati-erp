@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # Automatic videos for TikTok and YouTube Shorts: a plan (JSON) becomes one MP4, 1080x1920, 24 fps, with its own music.
+# A plan with "format": "long" becomes the monthly 3-4 minute explainer (see check()).
 # The plan lists the shots: a background and the text on it, in one of the styles of text.html (hook, step, drop, swap, stack,
 # big, brand). The background is a drawn scene (scene.html: every part drawn in code from its real measurements; the normal
 # way since 26 Nov 2026), or a picture or a clip from a link. See sample-plan.json. The brand end card is added when it is missing.
@@ -20,8 +21,11 @@ MOVES = ('in', 'out', 'left', 'right', 'up', 'down', 'none')
 
 def check(plan):
     """Cleans the plan: known styles and moves, sensible lengths, the brand card last. Returns the list of shots."""
+    # a normal plan is a Short (12-60 s, up to 10 shots). plan.format = "long" is the monthly explainer: still 1080x1920, but
+    # 185-240 s (over 3 minutes, so YouTube shows it as a normal video in Google results), up to 45 shots of up to 12 s
+    long = plan.get('format') == 'long'
     shots = []
-    for s in plan.get('shots', [])[:10]:
+    for s in plan.get('shots', [])[:(45 if long else 10)]:
         x = dict(s.get('text') or {}); st = x.get('style', 'none')
         if st not in MIN and st != 'none': raise ValueError('unknown text style: ' + st)
         bg = dict(s.get('bg') or {})
@@ -33,12 +37,13 @@ def check(plan):
             bg['kind'] = bg.get('kind') or ('clip' if bg['url'].split('?')[0].lower().endswith(('.mp4', '.mov', '.webm')) else 'image')
             bg['move'] = bg.get('move') if bg.get('move') in MOVES else ('none' if bg['kind'] == 'clip' else 'in')
         x['style'] = st
-        shots.append({'bg': bg, 'text': x, 'dur': round(max(MIN.get(st, 2.5), min(8.0, float(s.get('dur') or 4))), 3)})
+        shots.append({'bg': bg, 'text': x, 'dur': round(max(MIN.get(st, 2.5), min(12.0 if long else 8.0, float(s.get('dur') or 4))), 3)})
     if len(shots) < 2: raise ValueError('a video needs at least 2 shots')
     if shots[-1]['text']['style'] != 'brand':
         shots.append({'bg': dict(shots[-1]['bg'], move='out'), 'text': {'style': 'brand'}, 'dur': 5.0})
     total = sum(s['dur'] for s in shots)
-    if not 12 <= total <= 60: raise ValueError(f'the video would be {total:.1f} s long (12 to 60 s)')
+    lo, hi = (185, 240) if long else (12, 60)
+    if not lo <= total <= hi: raise ValueError(f'the video would be {total:.1f} s long ({lo} to {hi} s)')
     return shots
 
 
