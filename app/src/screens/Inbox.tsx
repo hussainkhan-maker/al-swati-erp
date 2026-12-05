@@ -55,14 +55,15 @@ export default function Inbox({ go }: { go?: (k: string) => void }) {
           await update("agent_inbox", x.id, { status: "done", decided_at: new Date().toISOString(),
             result: r?.ok ? `Approved. YouTube pe public: ${riyadh(r.publish_at)} (Riyadh). TikTok aur Instagram ki post agle social batch mein aayegi.` : "Approved. YouTube abhi nahi gaya: " + (r?.error || "") + ". App khud dobara koshish karega." });
         } else {
-          await supabase.from("video_ideas").update({ status: "skipped", updated_at: new Date().toISOString() }).eq("id", x.data.video_id).eq("status", "review");
+          const { error } = await supabase.from("video_ideas").update({ status: "skipped", updated_at: new Date().toISOString() }).eq("id", x.data.video_id).eq("status", "review");
+          if (error) throw new Error(error.message);
           await update("agent_inbox", x.id, { status: "rejected", decided_at: new Date().toISOString(), result: "Not posted." });
         }
         await reload(["agent_inbox", "video_ideas"]);
       } else if (x.data?.type === "social_batch") {
         // Instagram, TikTok and LinkedIn posts: Approve is the go-ahead, and the Social posts agent schedules them on its next run
         await update("agent_inbox", x.id, yes
-          ? { status: "working", decided_at: new Date().toISOString(), result: "Approved. The posts get their times on the next run (within 12 hours)." }
+          ? { status: "working", decided_at: new Date().toISOString(), result: "Approved. The posts will be scheduled within 12 hours." }
           : { status: "rejected", decided_at: new Date().toISOString(), result: "Not posted." });
         await reload(["agent_inbox"]);
       } else {

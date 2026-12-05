@@ -88,6 +88,7 @@ export function DataProvider({ profile, children }: { profile: Profile; children
   const [pending, setPending] = useState(0);
   const [failed, setFailed] = useState<Job[]>([]);
   const [lang, setLangS] = useState<Lang>(profile.lang);
+  const langNow = useRef<Lang>(profile.lang); langNow.current = lang;
   const reads = READS[profile.role];
   const timer = useRef<any>(null), dirty = useRef<Set<string>>(new Set());
 
@@ -179,7 +180,7 @@ export function DataProvider({ profile, children }: { profile: Profile; children
     // .select() returns the changed row: if nothing came back, the change was not allowed or the row is gone.
     const { data, error } = await supabase.from(table).update(patch).eq("id", id).select("id");
     if (error) throw new Error(error.message);
-    if (!data?.length) throw new Error("Not saved: you may not change this, or it was removed. Refresh and try again.");
+    if (!data?.length) throw new Error(makeT(langNow.current)("notSavedGone"));
     await reload(DERIVED[table] ?? [table]);
   }, []);
   const setLang = async (l: Lang) => { setLangS(l); await supabase.from("profiles").update({ lang: l }).eq("id", profile.id); };

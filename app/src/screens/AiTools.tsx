@@ -10,7 +10,7 @@ import { ai } from "../lib/supabase";
 import { Btn, Card, Field, H2, Icon, Pill, Row, T, Table, useColors } from "../ui";
 import { pref } from "./Quotes";
 
-const friendly = (m: string) => (/401|ANTHROPIC|api key/i.test(m) ? "The AI is not switched on yet: add ANTHROPIC_API_KEY in Supabase → Edge Functions → Secrets." : m);
+const friendly = (m: string) => (/401|ANTHROPIC|api key/i.test(m) ? "The assistant is not switched on yet." : m);
 
 async function pickAndUpload(): Promise<{ path: string; name: string } | null> {
   const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, type: ["application/pdf", "image/*"] });

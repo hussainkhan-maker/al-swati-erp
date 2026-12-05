@@ -175,7 +175,7 @@ export default function Quotes() {
                 <Row><T bold style={{ flex: 1 }}>Profit · margin</T><T bold color={tot.margin < minMargin ? c.bad : c.good}>{SAR(tot.profit)} · {tot.margin}%</T></Row></>}
             </View>
             {au && <Card style={{ backgroundColor: c.sunk }}>
-              <Row><Icon name="spark" color={c.accent} /><T bold>Second AI check</T><T muted size={12}>{stamp(au.at)}</T></Row>
+              <Row><Icon name="spark" color={c.accent} /><T bold>Second AI check</T></Row>
               <T>{au.summary}</T>
               {(au.missing || []).length > 0 && <T size={14}>Maybe missing: {au.missing.join(", ")}</T>}
               {(au.rfis || []).length > 0 && <T size={14}>Ask the consultant (RFI): {au.rfis.join(" · ")}</T>}

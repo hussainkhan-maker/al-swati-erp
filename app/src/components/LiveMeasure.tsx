@@ -78,7 +78,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     // "ghalat / hata do" alone takes back the last entry; with a number, a line or an item named it is a correction of that row.
     if (short && UNDO.test(text) && !/\d/.test(voiceFix(text)) && !/(line|row|number|لائن|سطر|نمبر|लाइन|नंबर|wala|wali|wale|والا|والی|والے|वाला|वाली)/i.test(text) && !namesItem(text)) {
       const cur = now.current.lines; if (!cur.length) { tell(L("Nothing to remove.", "لا يوجد ما يحذف.", "ہٹانے کو کچھ نہیں۔")); return; }
-      const back = hist.current.pop(); const next = back && back.length <= cur.length + 50 ? back : cur.slice(0, -1); setLines(next); now.current.lines = next; await save(next);
+      const back = hist.current.pop(); const next = back && back.length <= cur.length + 50 ? back : cur.slice(0, -1); setLines(next); now.current.lines = next; if (!(await save(next))) return;
       tell(L(`Last entry taken back. Total ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `أُلغي آخر إدخال. المجموع ${money(r2(next.reduce((t, l) => t + area(l), 0)))}.`, `آخری اندراج واپس لے لیا۔ کل ${money(r2(next.reduce((t, l) => t + area(l), 0)))} میٹر۔`)); return;
     }
     // On this page "qisam / قسم" is always the microphone mishearing "khasam / خصم" (deduction): it is put right before reading.

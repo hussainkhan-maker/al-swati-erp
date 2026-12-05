@@ -217,7 +217,7 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
         {(parsed?.questions || []).filter(Boolean).map((qq: string, i: number) => <Card key={i} style={{ backgroundColor: c.warnSoft, borderColor: c.warnSoft }}><T color={c.warn}>{t("question")}: {qq}</T></Card>)}
         <Select label={t("project") + " *"} value={o.project_id} options={projOpts(projects)} onChange={(v) => setO((x: any) => ({ ...x, project_id: v, invoice_no: undefined }))} />
         {o.intent !== "rate" && <Row wrap>
-          <Field label={o.intent === "progress" ? "Date of work (YYYY-MM-DD)" : "Date paid (YYYY-MM-DD)"} value={o.date ?? today()} onChange={(v) => set("date", v)} style={{ maxWidth: 220 }} />
+          <Field label={o.intent === "progress" ? t("workDate") : t("paidDate")} value={o.date ?? today()} onChange={(v) => set("date", v)} style={{ maxWidth: 220 }} />
           {o.intent !== "progress" && <Select label="Paid by" value={o.method || "Cash"} options={METHODS.map((m) => ({ value: m, label: m }))} onChange={(v) => set("method", v)} />}
         </Row>}
         {o.intent !== "rate" && o.intent !== "progress" && <Field label="Note (for your memory, optional)" value={o.note || ""} onChange={(v) => set("note", v)} placeholder="e.g. 2nd payment for ground floor, cheque no. 1452" />}
@@ -346,11 +346,11 @@ function PurchaseSheet({ init, onClose }: { init?: any; onClose: () => void }) {
       <Card>
         <Row wrap>
           <Field label={t("supplier")} value={f.supplier} onChange={(val) => set("supplier", val)} />
-          <Field label="Invoice number" value={f.inv} onChange={(val) => set("inv", val)} style={{ maxWidth: 200 }} />
+          <Field label={t("invNo")} value={f.inv} onChange={(val) => set("inv", val)} style={{ maxWidth: 200 }} />
         </Row>
         {(x.vat > 0 || f.inv) && <Row wrap>
           {f.inv ? <Pill kind="acc" text={"Invoice " + f.inv} /> : null}
-          {x.vat > 0 ? <Pill kind="good" text={`VAT ${money(x.vat)} SAR → ${x.company || "choose company"}`} /> : null}
+          {x.vat > 0 ? <Pill kind="good" text={`VAT ${money(x.vat)} SAR → ${x.company || t("chooseCompany")}`} /> : null}
         </Row>}
         {f.lines.map((l: any, i: number) => (
           <Row key={i} wrap>
@@ -376,7 +376,7 @@ function PurchaseSheet({ init, onClose }: { init?: any; onClose: () => void }) {
           </Row>))}
         {!f.byLine ? <Btn kind="ghost" title={f.splitOn ? t("noSplit") : t("split")} onPress={() => set("splitOn", !f.splitOn)} /> : null}
         {/* One invoice, items for more than one project: choose the project on each line; the shares are counted from the lines. */}
-        {x.lines.length > 1 ? <Btn kind="ghost" title={f.byLine ? "All items are for one project" : "Items belong to different projects"} onPress={() => setF((y: any) => ({ ...y, byLine: !y.byLine, splitOn: false }))} /> : null}
+        {x.lines.length > 1 ? <Btn kind="ghost" title={f.byLine ? t("itemsOne") : t("itemsMany")} onPress={() => setF((y: any) => ({ ...y, byLine: !y.byLine, splitOn: false }))} /> : null}
         {f.byLine ? (x.split.length ? x.split.map((s: any) => <T key={s.project_id} size={14}>{pname(d, s.project_id)}: {money(s.pct)}%</T>) : <T size={13} muted>Add the quantity and rate on each line to count the shares.</T>) : null}
         {x.vat > 0 && <Select label={t("company")} value={f.company} options={companies} onChange={(val) => set("company", val)} />}
         {x.vat > 0 && f.company === "__other" && <Field label={t("companyName")} value={f.otherCo} onChange={(val) => set("otherCo", val)} />}
@@ -392,7 +392,7 @@ function PurchaseSheet({ init, onClose }: { init?: any; onClose: () => void }) {
 function StatementSheet({ init, onClose }: { init?: any; onClose: () => void }) {
   const { t, d, role, lang, profile } = useData(); const c = useColors();
   const kinds = role === "supervisor" ? ["project", "sub"] : role === "engineer" ? ["project"] : ["project", "company", "received", "sub", "expenses", "purchases", "supplier", "material", "vat"];
-  const KL: Record<string, string> = { project: "Whole project", company: "Company (e.g. Hindcco): invoices, payments, loans", received: "Payments I received (dates)", sub: "Subcontractor (money + m²)", expenses: "Small expenses only", purchases: "Material purchases (VAT, invoice)", supplier: t("supplier"), material: t("material"), vat: t("vat") };
+  const KL: Record<string, string> = { project: t("wholeProject"), company: "Company (e.g. Hindcco): invoices, payments, loans", received: "Payments I received (dates)", sub: t("subStatement"), expenses: "Small expenses only", purchases: "Material purchases (VAT, invoice)", supplier: t("supplier"), material: t("material"), vat: t("vat") };
   const [kind, setKind] = useState(kinds.includes(init?.kind) ? init.kind : "project");
   const [target, setTarget] = useState(init?.target || "");
   const [pid, setPid] = useState(init?.project_id || "");
@@ -405,7 +405,7 @@ function StatementSheet({ init, onClose }: { init?: any; onClose: () => void }) 
   return (
     <Sheet open onClose={onClose} title={t("statement")}>
       <Select label={t("kind")} value={kind} options={kinds.map((k) => ({ value: k, label: KL[k] }))} onChange={(v) => { setKind(v); setTarget(""); }} />
-      {["sub", "expenses", "purchases", "received"].includes(kind) && <Select label="Project" value={pid} options={[{ value: "", label: "All projects" }, ...(d.projects || []).map((p: any) => ({ value: p.id, label: p.name }))]} onChange={setPid} />}
+      {["sub", "expenses", "purchases", "received"].includes(kind) && <Select label={t("project")} value={pid} options={[{ value: "", label: t("allProjects") }, ...(d.projects || []).map((p: any) => ({ value: p.id, label: p.name }))]} onChange={setPid} />}
       {!noName && <Field label={t("name")} value={target} onChange={setTarget} />}
       {!noName && <Row wrap>{(chips as string[]).slice(0, 12).map((n) => <Btn key={n} title={n} kind={n === target ? "primary" : "default"} onPress={() => setTarget(n)} />)}</Row>}
       {doc ? <>
