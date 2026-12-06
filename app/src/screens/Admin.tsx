@@ -670,14 +670,35 @@ export function Projects() {
               : `Invoices ${x.company || "the company"} raised for our work: what was paid and what is still to come`; })()}
             right={<Row wrap style={{ gap: 6 }}><Btn kind="ghost" icon={<Icon name="doc" size={16} />} title={`${x.company || "Company"} statement`} onPress={() => flows("statement", { kind: "company", target: x.name })} />
               <Btn icon={<Icon name="plus" size={16} />} title="Add invoice" onPress={() => { setInvErr(""); setInvDel(false); setInv({ project_id: x.id, invoice_no: "", amount: "", issued_on: new Date().toISOString().slice(0, 10), due_on: "", note: "" }); }} /></Row>} /></View>
-          {invoicesOf(d, x.id).length ? invoicesOf(d, x.id).map((v: any) => { const [lab, kind] = STATE_LABEL[v.state as keyof typeof STATE_LABEL]; return (
-            <Pressable key={v.id} onPress={() => { setInvErr(""); setInvDel(false); setInv({ ...v, amount: String(v.amount), due_on: v.due_on || "", note: v.note || "" }); }} style={({ hovered }: any) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingHorizontal: 18, borderTopWidth: 1, borderColor: c.line, backgroundColor: hovered ? c.sunk : c.surface, cursor: "pointer" } as any)}>
-              <View style={{ flex: 1.4 }}><T bold size={14}>Invoice {v.invoice_no}</T><T size={12} color={v.state === "late" || v.state === "missed" ? c.bad : v.state === "slow" ? c.warn : c.muted}>{day(v.issued_on)}, {waitText(v).toLowerCase()}{v.note ? ", " + v.note : ""}</T></View>
-              {wide ? <View style={{ flex: 1, alignItems: "flex-end" }}><T size={12} muted>Amount</T><T size={14}>{money(v.amount)}</T></View> : null}
+          {invoicesOf(d, x.id).length ? invoicesOf(d, x.id).map((v: any) => { const [lab, kind] = STATE_LABEL[v.state as keyof typeof STATE_LABEL];
+            const open = () => { setInvErr(""); setInvDel(false); setInv({ ...v, amount: String(v.amount), due_on: v.due_on || "", note: v.note || "" }); };
+            const pay = () => flows("speak", { intent: "income", project_id: x.id, amount: String(v.left), invoice_no: v.invoice_no });
+            const waitCol = v.state === "late" || v.state === "missed" ? c.bad : v.state === "slow" ? c.warn : c.muted;
+            const leftCol = v.state === "late" || v.state === "missed" ? c.bad : v.left > 0.5 ? c.warn : c.good;
+            const when = `${day(v.issued_on)}, ${waitText(v).toLowerCase()}${v.note ? ", " + v.note : ""}`;
+            // Phone: one invoice is a small block (number and state on top, the three amounts under it, then the button),
+            // because the laptop's one-line row has no room on a phone.
+            if (!wide) return (
+              <Pressable key={v.id} onPress={open} style={({ hovered }: any) => ({ gap: 8, paddingVertical: 12, paddingHorizontal: 18, borderTopWidth: 1, borderColor: c.line, backgroundColor: hovered ? c.sunk : c.surface, cursor: "pointer" } as any)}>
+                <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                  <View style={{ flex: 1 }}><T bold size={15}>Invoice {v.invoice_no}</T><T size={12} color={waitCol}>{when}</T></View>
+                  <Pill kind={kind} text={lab} />
+                </View>
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <View style={{ flex: 1 }}><T size={12} muted>Amount</T><T size={14}>{money(v.amount)}</T></View>
+                  <View style={{ flex: 1 }}><T size={12} muted>Received</T><T size={14} color={c.good}>{money(v.paid)}</T></View>
+                  <View style={{ flex: 1 }}><T size={12} muted>Still to come</T><T size={14} bold color={leftCol}>{money(v.left)}</T></View>
+                </View>
+                {v.left > 0.5 ? <Btn icon={<Icon name="cash" size={16} />} title="Payment received" onPress={pay} /> : <T size={12} muted>Settled</T>}
+              </Pressable>);
+            return (
+            <Pressable key={v.id} onPress={open} style={({ hovered }: any) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingHorizontal: 18, borderTopWidth: 1, borderColor: c.line, backgroundColor: hovered ? c.sunk : c.surface, cursor: "pointer" } as any)}>
+              <View style={{ flex: 1.4 }}><T bold size={14}>Invoice {v.invoice_no}</T><T size={12} color={waitCol}>{when}</T></View>
+              <View style={{ flex: 1, alignItems: "flex-end" }}><T size={12} muted>Amount</T><T size={14}>{money(v.amount)}</T></View>
               <View style={{ flex: 1, alignItems: "flex-end" }}><T size={12} muted>Received</T><T size={14} color={c.good}>{money(v.paid)}</T></View>
-              <View style={{ flex: 1, alignItems: "flex-end" }}><T size={12} muted>Still to come</T><T size={14} bold color={v.state === "late" || v.state === "missed" ? c.bad : v.left > 0.5 ? c.warn : c.good}>{money(v.left)}</T></View>
+              <View style={{ flex: 1, alignItems: "flex-end" }}><T size={12} muted>Still to come</T><T size={14} bold color={leftCol}>{money(v.left)}</T></View>
               <View style={{ width: 120, alignItems: "flex-end" }}><Pill kind={kind} text={lab} /></View>
-              <View style={{ width: 150, alignItems: "flex-end" }}>{v.left > 0.5 ? <Btn kind="ghost" title="Payment received" onPress={() => flows("speak", { intent: "income", project_id: x.id, amount: String(v.left), invoice_no: v.invoice_no })} /> : <T size={12} muted>Settled</T>}</View>
+              <View style={{ width: 150, alignItems: "flex-end" }}>{v.left > 0.5 ? <Btn kind="ghost" title="Payment received" onPress={pay} /> : <T size={12} muted>Settled</T>}</View>
             </Pressable>); }) : <View style={{ paddingHorizontal: 18, paddingBottom: 18 }}><T muted>No invoices yet. Add each invoice {x.company || "the company"} raises, then pick it when the payment comes (part payments add up).</T></View>}
         </Card></Rise>
 
@@ -708,6 +729,35 @@ export function Projects() {
           <View style={{ padding: 18, paddingBottom: 12 }}><SectionHead title="Subcontractors" sub={a.r ? `We keep ${money(a.r)}% retention from each one, the same as the client keeps from us` : "Set the project's retention (Edit project) to keep the same % from subcontractors"} right={<Btn icon={<Icon name="plus" size={16} />} title="Add" onPress={() => setS({ name: "", rate: "", unit: "sqm", projects: [x.id] })} />} /></View>
           {subs.length ? (() => { const R = subNums(x.id), tot = R.reduce((t, r) => ({ qty: t.qty + r.qty, earned: t.earned + r.earned, paid: t.paid + r.paid, now: t.now + Math.max(0, r.now), held: t.held + r.held }), { qty: 0, earned: 0, paid: 0, now: 0, held: 0 });
             const cell = (v: any, o: any = {}) => <View style={{ ...(o.w ? { width: o.w } : { flex: o.f || 1 }), alignItems: o.left ? "flex-start" : "flex-end", justifyContent: "center" }}>{typeof v === "string" ? <T size={o.h ? 12 : 14} bold={o.b} muted={o.h} color={o.col}>{v}</T> : v}</View>;
+            // Phone: each subcontractor is a small block (name and buttons on top, then m² done / pay now / held with their
+            // labels), because five columns plus the buttons do not fit side by side on a phone and the numbers ran into each other.
+            if (!wide) {
+              const stat = (k: string, v: string, o: any = {}) => <View style={{ flex: 1, minWidth: 0 }}><T size={12} muted>{k}</T><T size={14} bold={o.b} color={o.col}>{v}</T></View>;
+              return <View>
+                {R.map((r) => { const sc = contacts.sub?.[r.x.id] || {}; return (
+                  <Pressable key={r.x.id} onPress={() => setS({ ...r.x, ...sc })} style={({ hovered }: any) => ({ gap: 8, paddingVertical: 12, paddingHorizontal: 18, borderTopWidth: 1, borderColor: c.line, backgroundColor: hovered ? c.sunk : c.surface, cursor: "pointer" } as any)}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <View style={{ flex: 1, minWidth: 0 }}><T bold size={15}>{r.x.name}</T>{sc.phone ? <T size={12} muted>{sc.phone}</T> : null}</View>
+                      {r.now > 0.5 ? <Btn kind="ghost" title="Pay" style={{ paddingHorizontal: 12, alignSelf: "center" }} onPress={() => flows("speak", { intent: "subpay", project_id: x.id, sub_name: r.x.name, amount: String(Math.round(r.now * 100) / 100) })} /> : null}
+                      {r.held > 0.5 ? <Btn kind="ghost" title="Release" style={{ paddingHorizontal: 12, alignSelf: "center" }} onPress={() => setRel({ pid: x.id, name: r.x.name, held: r.held, full: r.earned * r.rp })} /> : null}
+                      {r.now <= 0.5 && r.held <= 0.5 ? <T size={12} muted>Settled</T> : null}
+                    </View>
+                    <View style={{ flexDirection: "row", gap: 12 }}>
+                      {stat("m² done", money(r.qty))}
+                      {stat("Pay now", money(Math.max(0, r.now)), { b: true, col: r.now > 0.5 ? c.warn : c.good })}
+                      {stat("Held", r.held > 0.5 ? money(r.held) : r.released > 0 ? "Released" : "—", { col: c.muted })}
+                    </View>
+                  </Pressable>); })}
+                <View style={{ gap: 6, paddingVertical: 12, paddingHorizontal: 18, borderTopWidth: 1, borderColor: c.line, backgroundColor: c.sunk }}>
+                  <T bold size={14}>Total</T>
+                  <View style={{ flexDirection: "row", gap: 12 }}>
+                    {stat("m² done", money(tot.qty), { b: true })}
+                    {stat("Pay now", money(tot.now), { b: true, col: tot.now > 0.5 ? c.warn : c.good })}
+                    {stat("Held", money(tot.held), { b: true, col: c.muted })}
+                  </View>
+                </View>
+              </View>;
+            }
             return <View>
               <View style={{ flexDirection: "row", gap: 12, paddingVertical: 8, paddingHorizontal: 18, backgroundColor: c.sunk, borderTopWidth: 1, borderBottomWidth: 1, borderColor: c.line }}>
                 {cell("Name", { f: 1.6, left: true, h: true })}{wide && cell("Rate", { h: true })}{cell("m² done", { h: true })}{wide && cell("Earned", { h: true })}{wide && cell("Paid", { h: true })}{cell("Pay now", { h: true })}{cell("Held", { h: true })}{cell("", { w: 150 })}

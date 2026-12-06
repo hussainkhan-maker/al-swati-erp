@@ -150,8 +150,10 @@ export function Segmented({ value, options, onChange }: { value: string; options
 export function SectionHead({ title, sub, action, onAction, right }: { title: string; sub?: string; action?: string; onAction?: () => void; right?: React.ReactNode }) {
   const c = useColors();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 2 }}>
-      <View style={{ flex: 1 }}><T size={16} bold style={{ letterSpacing: -0.2 }}>{title}</T>{sub ? <T size={12} muted>{sub}</T> : null}</View>
+    // Phone: when the buttons on the right do not fit beside the title, they move under it
+    // (instead of squeezing the title into a one-letter-wide column).
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 2 }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0 }}><T size={16} bold style={{ letterSpacing: -0.2 }}>{title}</T>{sub ? <T size={12} muted>{sub}</T> : null}</View>
       {right}
       {action && onAction ? <Pressable onPress={onAction} style={({ hovered }: any) => ({ cursor: "pointer", opacity: hovered ? 0.7 : 1 } as any)}><Text style={{ color: c.accent, fontSize: 13, fontWeight: "600" }}>{action}</Text></Pressable> : null}
     </View>
