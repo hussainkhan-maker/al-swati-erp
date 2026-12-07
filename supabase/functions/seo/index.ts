@@ -33,6 +33,7 @@ const FAST = Deno.env.get("AI_MODEL_FAST") ?? "claude-haiku-5-5";
 // Free Gemini (with Google Search) when it is set up, else the cheap Claude model. AI_MODEL_SEO can choose another.
 const SEO_MODEL = Deno.env.get("AI_MODEL_SEO") ?? (FAST.startsWith("gemini") ? FAST : "claude-haiku-5-5");
 const MAX_WAITING_DRAFTS = 4; // the owner has not read these yet: stop writing more until he does
+const MOVE_MIN_IMPR = 10; // a page must be seen this often for a search in both 28-day spans before its rise or fall is reported
 
 type Item = { level: "bad" | "warn"; text: string };
 const H = 3600e3, D = 864e5;
@@ -195,16 +196,25 @@ async function analyse() {
     all("seo_days", "day, clicks, impressions, position", daysAgo(56)),
     all("web_events", "at, kind, page, ref", new Date(Date.now() - 28 * D).toISOString(), "at"),
   ]);
-  type Agg = { c: number; i: number; p: number; pages: Record<string, number> };
+  type Seen = { i: number; p: number }; // impressions, and position × impressions
+  type Agg = Seen & { c: number; pages: Record<string, Seen> };
   const now: Record<string, Agg> = {}, before: Record<string, Agg> = {}, pages: Record<string, { c: number; i: number }> = {};
   for (const r of rows) {
-    const m = r.day >= cut ? now : before, a = (m[r.query] ??= { c: 0, i: 0, p: 0, pages: {} });
-    a.c += r.clicks; a.i += r.impressions; a.p += Number(r.position) * r.impressions; a.pages[r.page] = (a.pages[r.page] || 0) + r.impressions;
-    if (r.day >= cut) { const g = (pages[short(r.page)] ??= { c: 0, i: 0 }); g.c += r.clicks; g.i += r.impressions; }
+    const m = r.day >= cut ? now : before, a = (m[r.query] ??= { c: 0, i: 0, p: 0, pages: {} }), g = (a.pages[r.page] ??= { i: 0, p: 0 });
+    a.c += r.clicks; a.i += r.impressions; a.p += Number(r.position) * r.impressions; g.i += r.impressions; g.p += Number(r.position) * r.impressions;
+    if (r.day >= cut) { const pg = (pages[short(r.page)] ??= { c: 0, i: 0 }); pg.c += r.clicks; pg.i += r.impressions; }
   }
-  const pos = (a?: Agg) => (a && a.i ? r1(a.p / a.i) : null);
-  const list = Object.entries(now).map(([q, a]) => ({ q, clicks: a.c, impr: a.i, pos: pos(a)!, was: pos(before[q]),
-    page: short(Object.entries(a.pages).sort((x, y) => y[1] - x[1])[0]?.[0] || "") }));
+  const pos = (a?: Seen) => (a && a.i ? r1(a.p / a.i) : null);
+  const mainPage = (a: Agg) => Object.entries(a.pages).sort((x, y) => y[1].i - x[1].i)[0]?.[0] || "";
+  const list = Object.entries(now).map(([q, a]) => ({ q, clicks: a.c, impr: a.i, pos: pos(a)!, was: pos(before[q]), page: short(mainPage(a)) }));
+  // Rising and falling: the same page, compared with itself, and only with enough data on both sides. A search seen once or
+  // twice in the earlier 28 days has no real position to compare with, and an average over several of the company's pages
+  // moves whenever Google tries another page for that search, though no page went down.
+  const moves = Object.entries(now).flatMap(([q, a]) => {
+    const p = mainPage(a), n = a.pages[p], b = before[q]?.pages[p];
+    if (!b || n.i < MOVE_MIN_IMPR || b.i < MOVE_MIN_IMPR) return [];
+    return [{ q, clicks: a.c, impr: n.i, impr_before: b.i, pos: pos(n)!, was: pos(b)!, page: short(p) }];
+  });
   const sum = (xs: any[], k: string) => xs.reduce((t, x) => t + Number(x[k] || 0), 0);
   const dn = days.filter((x) => x.day >= cut), db4 = days.filter((x) => x.day < cut);
   const avgPos = (xs: any[]) => { const i = sum(xs, "impressions"); return i ? r1(xs.reduce((t, x) => t + Number(x.position) * x.impressions, 0) / i) : null; };
@@ -216,8 +226,8 @@ async function analyse() {
       clicks_before: sum(db4, "clicks"), impressions_before: sum(db4, "impressions"), position_before: avgPos(db4), days: dn.length },
     striking: list.filter((x) => x.pos >= 4 && x.pos <= 30 && x.impr >= 3).sort((a, b) => b.impr - a.impr).slice(0, 12),
     top: [...list].sort((a, b) => b.clicks - a.clicks || b.impr - a.impr).slice(0, 10),
-    up: list.filter((x) => x.was != null && x.was - x.pos >= 3).sort((a, b) => (b.was! - b.pos) - (a.was! - a.pos)).slice(0, 5),
-    down: list.filter((x) => x.was != null && x.pos - x.was >= 3 && x.impr >= 3).sort((a, b) => (b.pos - b.was!) - (a.pos - a.was!)).slice(0, 5),
+    up: moves.filter((x) => x.was - x.pos >= 3).sort((a, b) => (b.was - b.pos) - (a.was - a.pos)).slice(0, 5),
+    down: moves.filter((x) => x.pos - x.was >= 3).sort((a, b) => (b.pos - b.was) - (a.pos - a.was)).slice(0, 5),
     pages: Object.entries(pages).map(([p, g]) => ({ p, clicks: g.c, impr: g.i })).sort((a, b) => b.clicks - a.clicks || b.impr - a.impr).slice(0, 8),
     web: { week: count(recent, "kind"), month: count(ev, "kind"), by_page: Object.entries(count(ev, "page")).sort((a, b) => b[1] - a[1]).slice(0, 6), by_ref: count(ev, "ref") },
   };
