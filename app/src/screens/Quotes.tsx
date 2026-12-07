@@ -201,7 +201,7 @@ export default function Quotes() {
               {isAdmin && !locked && ["Draft", "Lost"].includes(q.status) && <Btn kind="ghost" title="Delete" onPress={() => setDel({ q, err: "" })} />}
             </Row>}
             {isAdmin && !locked && <T size={12} muted>The PDF opens only after Approve & Lock. Rules: every line has quantity, cost and rate; margin at least {minMargin}%; AI warnings checked.</T>}
-            {isAbu && q.status === "Abu Review" && <Btn big kind="primary" title={lang === "ur" ? "ٹھیک ہے، ایڈمن کو واپس بھیجیں" : lang === "en" ? "Approve and send back" : "موافق، أعده للمدير"} onPress={() => setStatus(q, "Draft")} />}
+            {isAbu && q.status === "Abu Review" && <Btn big kind="primary" title={lang === "ur" ? "ٹھیک ہے، ایڈمن کو واپس بھیجیں" : lang === "en" ? "Approve and send back" : "موافق، أعده للمدير"} onPress={async () => { const { error } = await supabase.rpc("abu_quote_back", { qid: q.id }); if (error) setMsg({ ...msg, [q.id]: error.message }); else await reload(["quotes"]); }} />}
             {q.lost_reason ? <T muted size={13}>Lost: {q.lost_reason}</T> : null}
             {(q.history || []).slice(-4).reverse().map((h: string, i: number) => <T key={i} size={12} muted>{h}</T>)}
           </Card>);

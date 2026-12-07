@@ -102,7 +102,7 @@ export default function Sheets() {
     pay: [L("Pay a stone supplier", "دفع لمورد الحجر", "پتھر والے کو ادائیگی"), L("Cash or hawala, no invoice needed", "نقدًا أو حوالة، بدون فاتورة", "نقد یا حوالہ، بل کے بغیر"), "cash"],
     measure: [L("Measure a contractor's work", "قياس أعمال المقاول", "ٹھیکیدار کی پیمائش"), L("Length × width per place, deduction, total m²", "الطول × العرض لكل مكان، الخصم، المجموع", "ہر جگہ کا طول × عرض، خصم، کل میٹر"), "ruler"],
   };
-  const rows = ((d.site_sheets || []) as any[]).filter((x) => x.status !== "cancelled");
+  const rows = ((d.site_sheets || []) as any[]).filter((x) => x.status !== "cancelled" && (role !== "supervisor" || x.kind !== "pay"));
   const [pid, setPid] = useState(""), [edit, setEdit] = useState<any | null>(null);
   const [goS] = useState(() => takeTarget("sheet")), shown = useRef(false); // opened once from its card in Approvals
   useEffect(() => { if (!goS || shown.current) return; const x = (d.site_sheets || []).find((r: any) => r.id === goS); if (x) { shown.current = true; setEdit(x); } }, [goS, d.site_sheets]);
@@ -154,7 +154,7 @@ export default function Sheets() {
               <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.accentSoft, alignItems: "center", justifyContent: "center" }}><Icon name={KIND[x.kind as Kind][2]} size={20} color={c.accent} /></View>
               <View style={{ flex: 1 }}>
                 <T bold>{KIND[x.kind as Kind][0]}{x.party ? " · " + (x.kind === "measure" ? subAr(d, x.party) : x.party) : ""}</T>
-                <T size={13} muted>{pname(d, x.project_id)} · {day(x.created_at)} · {x.kind === "pay" ? `${money(x.amount)} SAR` : `${(x.lines || []).length} ${L("lines", "بنود", "لائن")}${x.kind !== "material" ? ` · ${money(x.total)} m²` : ""}${x.kind === "stone" && Number(x.amount) > 0 ? ` · ${money(x.amount)} SAR` : ""}`}</T>
+                <T size={13} muted>{pname(d, x.project_id)} · {day(x.created_at)} · {x.kind === "pay" ? `${money(x.amount)} SAR` : `${(x.lines || []).length} ${L("lines", "بنود", "لائن")}${x.kind !== "material" ? ` · ${money(x.total)} m²` : ""}${x.kind === "stone" && role !== "supervisor" && Number(x.amount) > 0 ? ` · ${money(x.amount)} SAR` : ""}`}</T>
               </View>
               <Pill kind={x.kind === "measure" && x.status === "final" ? "warn" : (ST[x.status] || ST.draft)[1]} text={x.kind === "measure" && x.status === "final" ? L("Waiting for approval", "بانتظار الاعتماد", "منظوری کا انتظار") : (ST[x.status] || ST.draft)[0]} />
             </Row>
@@ -277,7 +277,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
     setBusy("");
   };
   const rate = kind === "stone" ? n0(f.rate) : 0, amount = kind === "stone" && rate > 0 ? r2(total * rate) : null;
-  const row = (status: string) => ({ project_id: f.project_id, kind, party: String(f.party || "").trim(), lines, total, status, ...(kind === "stone" ? { rate: rate || null, amount } : {}), heard: f.heard || null, updated_at: new Date().toISOString(), ...(status === "final" && !f.final_at ? { final_at: new Date().toISOString() } : {}) });
+  const row = (status: string) => ({ project_id: f.project_id, kind, party: String(f.party || "").trim(), lines, total, status, ...(kind === "stone" && role !== "supervisor" ? { rate: rate || null, amount } : {}), heard: f.heard || null, updated_at: new Date().toISOString(), ...(status === "final" && !f.final_at ? { final_at: new Date().toISOString() } : {}) });
   const save = async (status: string) => {
     if (!f.project_id) { setMsg(SAY("Choose the project.", "اختر المشروع.", "پراجیکٹ چنیں۔")); return null; }
     if (!lines.length) { setMsg(SAY("Add at least one line.", "أضف بندًا واحدًا على الأقل.", "کم از کم ایک لائن ڈالیں۔")); return null; }
@@ -315,6 +315,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   };
   // The stone has arrived: its value goes to the project's costs and onto the supplier's account (no invoice needed).
   const arrived = async () => {
+    if (role === "supervisor") return; // the rate and the bill are written by the owner or Abu
     if (!sure) { setSure(true); return; }
     setSure(false);
     if (!String(f.party || "").trim()) { setMsg(SAY("Write the supplier's name.", "اكتب اسم المورد.", "سپلائر کا نام لکھیں۔")); return; }
@@ -358,9 +359,9 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
           {locked ? <View style={{ flex: 1 }}><T size={12} muted>{kind === "measure" ? L("Subcontractor", "المقاول", "ٹھیکیدار") : L("Supplier", "المورد", "سپلائر")}</T><T bold>{(kind === "measure" ? subAr(d, f.party) : f.party) || "—"}</T></View>
             : kind === "measure" && subs.length ? <Select label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={f.party} onChange={(v) => setF((x: any) => ({ ...x, party: v }))} options={[{ value: "", label: "—" }, ...subs.map((s) => ({ value: s, label: subAr(d, s) }))]} />
               : <Field label={kind === "measure" ? L("Subcontractor", "المقاول", "ٹھیکیدار") : L("Supplier (if known)", "المورد (إن وجد)", "سپلائر (اگر معلوم ہو)")} value={f.party} onChange={(v) => setF((x: any) => ({ ...x, party: v }))} />}
-          {kind === "stone" && ["draft", "final"].includes(f.status) ? <Field label={L("Supplier's rate, SAR per m²", "سعر المورد، ريال للمتر", "سپلائر کا ریٹ، ریال فی میٹر")} numeric value={f.rate ?? ""} onChange={(v) => setF((x: any) => ({ ...x, rate: v }))} style={{ maxWidth: 220 }} /> : null}
+          {kind === "stone" && role !== "supervisor" && ["draft", "final"].includes(f.status) ? <Field label={L("Supplier's rate, SAR per m²", "سعر المورد، ريال للمتر", "سپلائر کا ریٹ، ریال فی میٹر")} numeric value={f.rate ?? ""} onChange={(v) => setF((x: any) => ({ ...x, rate: v }))} style={{ maxWidth: 220 }} /> : null}
         </Row>
-        {kind === "stone" && amount ? <T size={14}>{money(total)} m² × {money(rate)} = <T bold size={14}>{money(amount)} SAR</T></T> : null}
+        {kind === "stone" && role !== "supervisor" && amount ? <T size={14}>{money(total)} m² × {money(rate)} = <T bold size={14}>{money(amount)} SAR</T></T> : null}
       </Card>
       {!locked ? <Card>
         <Voice value={text} onChange={setText} onDone={understand} hints={[...SITE_WORDS, ...subs]} placeholder={kind === "material" ? "زاوية 5×5 مئة حبة، غراء أبو جمال 10 كرتون، مسمار 10×100 مئتين"
@@ -398,7 +399,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
         {!locked ? <Btn title={L("Save draft", "حفظ مسودة", "ڈرافٹ محفوظ")} busy={busy === "draft"} onPress={() => save("draft")} /> : null}
         <Btn icon={<Icon name="share" size={16} />} title={L("PDF / share", "PDF / مشاركة", "PDF / شیئر")} busy={busy === "pdf"} disabled={!lines.length} onPress={share} />
         {!locked ? <Btn kind="primary" title={sure ? L("Tap again: this is final", "اضغط مرة أخرى: نهائي", "دوبارہ دبائیں: یہ فائنل ہے") : kind === "measure" ? (canReopen ? L("Final: add the m²", "نهائي: أضف الأمتار", "فائنل: میٹر ڈال دیں") : L("Final: send for approval", "نهائي: أرسل للاعتماد", "فائنل: منظوری کے لیے بھیجیں")) : L("Final: order placed", "نهائي: تم الطلب", "فائنل: آرڈر ہو گیا")} busy={busy === "final"} onPress={finish} /> : null}
-        {f.status === "final" && kind === "stone" && f.id ? <Btn kind="primary" title={sure ? L("Tap again: the stone has arrived", "اضغط مرة أخرى: وصل الحجر", "دوبارہ دبائیں: پتھر آ گیا") : L("Stone arrived: put it on the supplier's account", "وصل الحجر: سجله على حساب المورد", "پتھر آ گیا: سپلائر کے کھاتے میں ڈالیں")} busy={busy === "arr"} onPress={arrived} /> : null}
+        {f.status === "final" && kind === "stone" && f.id && role !== "supervisor" ? <Btn kind="primary" title={sure ? L("Tap again: the stone has arrived", "اضغط مرة أخرى: وصل الحجر", "دوبارہ دبائیں: پتھر آ گیا") : L("Stone arrived: put it on the supplier's account", "وصل الحجر: سجله على حساب المورد", "پتھر آ گیا: سپلائر کے کھاتے میں ڈالیں")} busy={busy === "arr"} onPress={arrived} /> : null}
         {f.status === "final" && kind === "material" ? <Btn kind="primary" icon={<Icon name="camera" size={16} color={c.accentInk} />} title={L("Paid: add the invoice photo", "تم الدفع: أضف صورة الفاتورة", "ادائیگی ہو گئی: بل کی تصویر")} onPress={() => { onClose(); flows("purchase", { voice: { supplier: f.party, project_id: f.project_id }, sheet_id: f.id }); }} /> : null}
         {f.status === "final" && kind === "measure" && canReopen ? <Btn kind="primary" title={sure ? L("Tap again: add the m²", "اضغط مرة أخرى: أضف الأمتار", "دوبارہ دبائیں: میٹر ڈالیں") : L(`Approve: add ${money(total)} m²`, `اعتماد: أضف ${money(total)} م²`, `منظور: ${money(total)} میٹر ڈالیں`)} busy={busy === "paid" || busy === "final"} onPress={finish} /> : null}
         {f.status === "final" && kind !== "measure" && canReopen ? <Btn title={L("Change the order", "تعديل الطلب", "آرڈر بدلیں")} onPress={() => setF((x: any) => ({ ...x, status: "draft" }))} /> : null}

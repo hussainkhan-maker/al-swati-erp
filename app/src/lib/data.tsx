@@ -41,18 +41,24 @@ const Tbl = (t: string, order = "created_at", limit = 20000): Q => ({ key: t, ru
 } });
 const View = (t: string): Q => ({ key: t, run: () => supabase.from(t).select("*") });
 const Rpc = (key: string, fn: string): Q => ({ key, run: () => supabase.rpc(fn) });
+// Abu: the settings he may read, and the terms (client rate, retention) of his own projects only.
+const AbuPrefs: Q = { key: "preferences", run: async () => {
+  const [p, t] = await Promise.all([supabase.from("preferences").select("*"), supabase.rpc("my_project_terms")]);
+  if (p.error) return { data: null, error: p.error };
+  return { data: [...(p.data || []).filter((x: any) => x.key !== "project_terms"), { key: "project_terms", value: t.data || {} }], error: null };
+} };
 
 const READS: Record<Role, Q[]> = {
   admin: [Tbl("projects"), View("project_members"), Tbl("subcontractors"), Tbl("txns"), Tbl("progress", "created_at", 5000), Tbl("items"), Tbl("prices"), Tbl("quotes", "updated_at"), Tbl("documents"), Tbl("profiles"),
     View("project_ledger"), View("vat_by_company"), View("sub_ledger"), Tbl("audit_log", "at", 300), Tbl("locations", "at", 600),
     Tbl("inquiries"), Tbl("suppliers"), Tbl("supplier_requests"), Tbl("agent_reports", "created_at", 5), View("preferences"), Tbl("agent_inbox", "created_at", 300), Tbl("site_sheets", "created_at", 500), Rpc("sub_ar", "sub_names_ar"),
     Tbl("rfis", "updated_at"), Tbl("blog_posts", "updated_at"), Tbl("outreach_contacts"), Tbl("email_outbox", "created_at", 200), Tbl("company_invoices", "issued_on")],
-  abu: [Tbl("projects"), Tbl("subcontractors"), Tbl("txns"), Tbl("progress", "created_at", 5000), Tbl("items"), Tbl("prices"), Tbl("quotes", "updated_at"), View("project_ledger"), View("vat_by_company"), View("sub_ledger"),
-    Tbl("suppliers"), Tbl("supplier_requests"), View("preferences"), Tbl("company_invoices", "issued_on"), Tbl("site_sheets", "created_at", 500), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
+  abu: [Tbl("projects"), Tbl("subcontractors"), Tbl("txns"), Tbl("progress", "created_at", 5000), Tbl("items"), Tbl("prices"), Rpc("quotes", "abu_quotes"), View("project_ledger"), View("vat_by_company"), View("sub_ledger"),
+    Tbl("suppliers"), Tbl("supplier_requests"), AbuPrefs, Tbl("company_invoices", "issued_on"), Tbl("site_sheets", "created_at", 500), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
   // Engineers: project names, m² progress and drawings only (no rates, prices, quotations or staff phone numbers).
   engineer: [Rpc("projects", "eng_projects"), Rpc("progress", "eng_progress"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("sub_ar", "sub_names_ar")],
   // Supervisors: project name and company only (no service fee, client or prices).
-  supervisor: [Rpc("projects", "sup_projects"), Tbl("txns"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("progress", "sup_progress"), View("preferences"), Tbl("site_sheets", "created_at", 300), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
+  supervisor: [Rpc("projects", "sup_projects"), Tbl("txns"), Tbl("documents"), Rpc("sub_names", "sub_names"), Rpc("progress", "sup_progress"), View("preferences"), Rpc("site_sheets", "sup_sheets"), Tbl("agent_inbox", "created_at", 50), Rpc("sub_ar", "sub_names_ar")],
 };
 // which base-table change refreshes which keys
 const DERIVED: Record<string, string[]> = {

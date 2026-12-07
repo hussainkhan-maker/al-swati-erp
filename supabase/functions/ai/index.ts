@@ -300,7 +300,15 @@ Rules: digits 0-9 only. Never invent a number that was not said: use null and as
       // A receipt is read only by the person who uploaded it (path starts with their id), or by Super-Admin / Abu.
       // Strict path: <own user id>/<file name>, no "..", no extra folders (so no way to step into someone else's folder).
       if (!/^[0-9a-f-]{36}\/[\w.-]+$/.test(String(p.path || "")) || String(p.path).includes("..")) return json({ error: "Bad file path" }, 400);
-      if (!["admin", "abu"].includes(role) && !String(p.path).startsWith(u.user.id + "/")) return json({ error: "Not your receipt" }, 403);
+      if (role !== "admin" && !String(p.path).startsWith(u.user.id + "/")) {
+        // Abu: also a receipt on a bill of one of his own projects; never the owner's
+        let ok = false;
+        if (role === "abu") {
+          const { data: t } = await admin.from("txns").select("project_id").eq("receipt_path", p.path).limit(1).maybeSingle();
+          if (t?.project_id) { const { data: pr } = await admin.from("projects").select("owner").eq("id", t.project_id).maybeSingle(); ok = pr?.owner === "abu"; }
+        }
+        if (!ok) return json({ error: "Not your receipt" }, 403);
+      }
       const img = await imageFrom(admin, "receipts", p.path);
       const prompt = `This image is a purchase receipt or invoice from Saudi Arabia (Arabic and/or English). Read it carefully. Return JSON only:
 {"supplier":"<name>","invoice_no":"<invoice / tax invoice number or null>","buyer":"<the company the invoice is made out to (customer name, VAT no.) or null>","date":"YYYY-MM-DD or null","lines":[{"name":"<item as written; add English if Arabic>","qty":<n>,"unit":"<unit>","price":<unit price before VAT>,"total":<line total before VAT>}],"subtotal":<before VAT>,"vat":<VAT amount or 0>,"total":<grand total>,"confidence":"high|medium|low","notes":"<anything unclear>"}
@@ -330,7 +338,15 @@ Return JSON only: {"subject":"","body":""}`, { max: 1200 }));
       // Auditor: compares supplier quotations side by side, flags hidden costs, names the best value.
       if (!["admin", "abu"].includes(role)) return json({ error: "Not allowed" }, 403);
       const imgs: Img[] = [];
-      for (const path of (p.paths || []).slice(0, 6)) { try { const f = await imageFrom(admin, "documents", path); if (/\.pdf$/i.test(path)) f.media_type = "application/pdf"; imgs.push(f); } catch { /* skip */ } }
+      let paths: string[] = (p.paths || []).slice(0, 6).map(String);
+      if (role === "abu") {
+        // Abu: only files in the folders of his own projects (documents/<project id>/...)
+        const ids = [...new Set(paths.map((x) => x.split("/")[0]).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
+        const { data: own } = ids.length ? await admin.from("projects").select("id").in("id", ids).eq("owner", "abu") : { data: [] as any[] };
+        const okIds = new Set((own || []).map((x: any) => x.id));
+        paths = paths.filter((x) => okIds.has(x.split("/")[0]) && !x.includes(".."));
+      }
+      for (const path of paths) { try { const f = await imageFrom(admin, "documents", path); if (/\.pdf$/i.test(path)) f.media_type = "application/pdf"; imgs.push(f); } catch { /* skip */ } }
       return json(asJson(await claude(`You are the cost controller of a stone cladding contractor in Saudi Arabia. Compare these supplier quotations for the same need${p.need ? ` (${p.need})` : ""}.
 QUOTATIONS (text and/or attached files):
 ${String(p.text || "").slice(0, 30000)}
