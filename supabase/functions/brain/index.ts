@@ -4,12 +4,17 @@
 //  • ranking agent – weekly: keywords close to page 1 in Google Search Console → one concrete page change each.
 //  • ideas agent   – daily: 3 new ideas (post, district page, video, Google Maps post).
 //  • competitor agent – weekly: who shows up for our keywords on the web, and what they have that we do not.
+//  • trends agent – weekly: what changed in Riyadh's facade and stone market (projects, rules, prices, competitors).
+// The learning loop (learn.ts): every website change is measured 14 and 28 days after it went live ("results", daily, no
+// AI); the main agent sets 3 measurable targets and a plan each month and reviews the month that ended ("plan"); and it
+// turns the measured results into lessons ("lessons") that every agent reads before it proposes or decides.
 // Everything an agent proposes goes to the table agent_inbox as "review". The main agent then sorts it. The owner's rule:
 // he looks only at money. So only money matters (prices, rates, spending) and things that need a photo or fact from him
 // reach him (status "waiting"); the rest is approved here and done by the team; weak ones are dropped with the reason.
 // Actions: "tick" (scheduler, every 30 min: does at most one job that is due), "run" (Super-Admin: {agent, force}),
 //          "apply" (Super-Admin: {id} after Approve – a blog idea goes to the SEO agent's writing queue).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { measureDue, METRICS, monthEnd, monthStart, progressOf, resultsDigest, riyadhMonth, syncChanges, targetValue } from "./learn.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -86,13 +91,154 @@ async function propose(source: string, area: string, rows: { title: string; body
   return clean_.length;
 }
 
+// ───────── What every agent reads: this month's plan, the lessons from our own results, this week's trends ─────────
+const LS = "learning_state";
+function planText(ls: any) {
+  const p = ls.plan;
+  if (!p?.month) return "No plan for this month yet.";
+  const prog = (ls.progress || []) as any[];
+  return `Month ${p.month}. Focus: ${p.focus}\nTargets (keyword_position: lower is better): ${JSON.stringify((p.targets || []).map((t: any, i: number) => ({ metric: t.metric, q: t.q || undefined, goal: t.goal, now: prog[i]?.now ?? null, on_track: prog[i]?.on_track ?? null })))}\nSteps: ${JSON.stringify(p.steps || [])}`;
+}
+function lessonsText(ls: any) {
+  const l = (ls.lessons || []) as any[];
+  if (!l.length) return "None yet: too few changes have been measured. Keep every change measurable (one page, one search).";
+  return l.map((x) => `- [${x.strength}, ${x.cases} results] ${x.en}`).join("\n");
+}
+function trendsText(ls: any) {
+  const t = (ls.trends?.items || []) as any[];
+  return t.length ? t.map((x) => `- ${x.en || x.title}`).join("\n") : "None yet.";
+}
+
+// ───────── Learning loop: results (daily, no AI), the month's plan, lessons, trends ─────────
+/** Every website change written down, and the ones that are 14 or 28 days old measured. Also today's target progress. */
+async function results(s: any) {
+  s.last_results = new Date().toISOString();
+  const added = await syncChanges(db);
+  const m = await measureDue(db);
+  const ls = await pref(LS);
+  if (ls.plan?.month === riyadhMonth()) { ls.progress = await progressOf(db, ls.plan); ls.progress_at = new Date().toISOString(); }
+  ls.results_more = m.more;
+  await savePref(LS, ls);
+  return `changes added: ${added}, measured: ${m.checked}${m.more ? " (more next time)" : ""}`;
+}
+
+/** Counts for the plan's prompt: the last 28 days and what this month has already. */
+async function numbers(from: number, to: number) {
+  const out: Record<string, number | null> = {};
+  for (const metric of Object.keys(METRICS).filter((k) => !METRICS[k].lower)) out[metric] = await targetValue(db, { metric, goal: 0 }, from, to);
+  return out;
+}
+
+/** Once a month (and on the first run): the review of the month that ended, then 3 measurable targets and a plan. */
+async function plan(s: any) {
+  s.last_plan_try = new Date().toISOString();
+  const ls = await pref(LS), month = riyadhMonth(), now = Date.now(), used: Usage = { model: "" };
+  const digest = await resultsDigest(db, 40);
+  let did = "";
+  if (ls.plan?.month && ls.plan.month !== month && !(ls.reviews || []).some((r: any) => r.month === ls.plan.month)) {
+    const from = monthStart(ls.plan.month), to = monthEnd(ls.plan.month), final: any[] = [];
+    for (const [i, t] of (ls.plan.targets || []).entries()) final.push({ ...t, start: ls.plan.start?.[i] ?? null, result: await targetValue(db, t, from, to) });
+    const rv = await ask([MAIN, ...MAIN_FALLBACK], `You are the main agent. The month ${ls.plan.month} has ended. Write its review for the owner, Hussain, in simple Roman Urdu (Urdu in Latin letters), digits for numbers: for each target, hit or missed with its numbers; the likely reason, from the results of the website changes below; and the one thing to do differently next month. 3 to 5 short lines. Use only the numbers below.
+Return ONLY JSON: {"text":"<the lines, separated by \\n>"}
+THE MONTH'S PLAN: ${JSON.stringify({ focus: ls.plan.focus, steps: ls.plan.steps })}
+TARGETS WITH FINAL NUMBERS (keyword_position: lower is better; start = the value when the plan was made): ${JSON.stringify(final)}
+RESULTS OF WEBSITE CHANGES: ${JSON.stringify(digest)}`, 1200, used);
+    ls.reviews = [{ month: ls.plan.month, text: String(rv.text ?? "").trim().slice(0, 1200), targets: final, at: new Date().toISOString() }, ...(ls.reviews || [])].slice(0, 12);
+    ls.lessons_due = true;
+    did = `reviewed ${ls.plan.month}; `;
+  }
+  const seo = await pref("seo_state");
+  const start = monthStart(month), daysLeft = Math.ceil((monthEnd(month) - now) / D), partial = now - start > 2 * D;
+  const [last28, thisMonth] = await Promise.all([numbers(now - 28 * D, now), numbers(start, now)]);
+  const out = await ask([MAIN, ...MAIN_FALLBACK], `You are the main agent. Set this month's growth plan for the company (website, Google, clients reaching us). Today is ${riyadhDay()}; ${daysLeft} days are left in ${month}${partial ? " (the plan starts in the middle of the month: aim at the days that are left)" : ""}.
+Return ONLY JSON:
+{"focus":"<one line in simple Roman Urdu: the month's main push>",
+ "targets":[{"metric":"<one of: ${Object.keys(METRICS).join(", ")}>","q":"<only for keyword_position: the Google search exactly as in the data>","goal":<a number: for counts, the total for the whole month ${month}; for keyword_position, the position to reach>,"why":"<one line in simple Roman Urdu with the number behind it>"}],
+ "steps":[{"who":"ranking|ideas|competitor|seo|trends|owner","what":"<one line in simple Roman Urdu: the concrete work>"}]}
+Rules:
+- Exactly 3 targets. At least one is about clients reaching us (website_leads or erp_queries). Count goals are for the whole month and include ALREADY THIS MONTH.
+- Realistic: a count goal at most about 1.5 times the pace of the last 28 days for this month's length, unless a lesson or a result below shows why more is possible. keyword_position only for a search already within position 20 (CLOSE TO PAGE 1), at most 5 places better than now.
+- 3 to 5 steps. "owner" only for what only he can do (asking finished-project clients for Google reviews, entering quotations and client queries in the app, a real site photo); at most 2 owner steps.
+- Follow the strong lessons. Do not plan more of what the results show did not work.
+LAST 28 DAYS: ${JSON.stringify(last28)}
+ALREADY THIS MONTH: ${JSON.stringify(thisMonth)}
+CLOSE TO PAGE 1 (Google, q = search, pos = position, impr = times shown): ${JSON.stringify((seo.summary?.striking || []).slice(0, 8))}
+TOP SEARCHES: ${JSON.stringify((seo.summary?.top || []).slice(0, 8))}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
+RESULTS OF WEBSITE CHANGES: ${JSON.stringify({ count: digest.count, latest: digest.list.slice(0, 15) })}
+TRENDS: ${trendsText(ls)}
+LAST MONTH'S REVIEW: ${ls.reviews?.[0]?.text || "none (this is the first plan)"}`, 2000, used);
+  const near = new Set((seo.summary?.striking || []).map((x: any) => String(x.q)));
+  const targets = ((out.targets || []) as any[]).map((t) => ({ metric: String(t.metric || ""), q: t.metric === "keyword_position" ? clean(t.q, 120) : undefined, goal: Number(t.goal), why: clean(t.why, 240) }))
+    .filter((t) => METRICS[t.metric] && Number.isFinite(t.goal) && t.goal > 0 && (t.metric !== "keyword_position" || (t.q && near.has(t.q)))).slice(0, 3);
+  if (!targets.length) throw new Error("the plan had no measurable target");
+  const steps = ((out.steps || []) as any[]).slice(0, 5).map((x) => ({ who: clean(x.who, 20), what: clean(x.what, 240) })).filter((x) => x.what);
+  ls.plan = { month, made_at: new Date().toISOString(), model: used.model, focus: clean(out.focus, 240), targets, steps };
+  // where each target stood when the plan was made: the month so far for counts, today's position for a search
+  ls.plan.start = await Promise.all(targets.map((t) => targetValue(db, t, start, now)));
+  ls.progress = await progressOf(db, ls.plan); ls.progress_at = new Date().toISOString();
+  await savePref(LS, ls);
+  return `${did}plan ${month} with ${used.model}: ${targets.length} targets, ${steps.length} steps`;
+}
+
+/** How many changes got a 14- or 28-day result after a moment. */
+async function checksSince(t: string | undefined) {
+  const { data } = await db.from("learning_changes").select("check14, check28").not("check14", "is", null).gte("live_at", new Date(Date.now() - 120 * D).toISOString()).limit(1000);
+  const after = (c: any) => c?.at && (!t || c.at > t);
+  return (data || []).filter((x: any) => after(x.check14) || after(x.check28)).length;
+}
+
+/** The measured results → at most 8 lessons. Weekly when there are new results, and after every month's review. */
+async function lessons(s: any) {
+  s.last_lessons_try = new Date().toISOString();
+  const ls = await pref(LS), used: Usage = { model: "" };
+  const digest = await resultsDigest(db, 80);
+  if (!digest.list.length) { ls.lessons_at = new Date().toISOString(); ls.lessons_due = false; await savePref(LS, ls); return "no measured results yet"; }
+  const out = await ask([MAIN, ...MAIN_FALLBACK], `You are the main agent. Below are the measured results of the team's website changes (new articles, district and project pages, rewritten pages, page changes): Google's numbers before and after each one, and a verdict. "early (14 days)" means only 14 days are measured so far. Turn them into lessons the other agents will follow when they propose work.
+Return ONLY JSON: {"lessons":[{"en":"<one sentence rule for the agents, with its evidence, e.g. 'Arabic price articles reached page 1 within 28 days (3 of 4)'>","ur":"<the same in simple Roman Urdu for the owner>","strength":"weak|medium|strong","cases":<how many results support it>}]}
+Rules: at most 8 lessons. Only from the results below, never from general SEO knowledge. A lesson needs at least 2 results that agree; "strong" needs 5 or more and none against; "unclear" results are not evidence; early results count half. Keep a current lesson the results still support, change one they now contradict, drop one nothing supports. Compare kinds (article, district, project, boost, rewrite, page_change), languages (ar, en) and the kind of search (prices, how-to, district names, materials). A new page often needs more than 28 days to climb: a new page Google hardly showed yet is weak evidence, so never conclude from it alone that a kind of page does not work. If the results are too few for any lesson, return an empty list.
+CURRENT LESSONS: ${JSON.stringify(ls.lessons || [])}
+MONTH REVIEWS: ${JSON.stringify((ls.reviews || []).slice(0, 3).map((r: any) => ({ month: r.month, text: r.text })))}
+RESULTS ${JSON.stringify(digest.count)}: ${JSON.stringify(digest.list)}`, 2500, used);
+  ls.lessons = ((out.lessons || []) as any[]).slice(0, 8).map((x) => ({ en: clean(x.en, 300), ur: clean(x.ur, 300), strength: ["weak", "medium", "strong"].includes(x.strength) ? x.strength : "weak", cases: Math.max(0, Number(x.cases) || 0) })).filter((x) => x.en);
+  ls.lessons_at = new Date().toISOString(); ls.lessons_due = false; ls.lessons_model = used.model;
+  await savePref(LS, ls);
+  return `lessons with ${used.model}: ${ls.lessons.length}`;
+}
+
+// ───────── Trends agent: weekly, what changed in the market that matters to us ─────────
+async function trends(s: any) {
+  s.last_trends = new Date().toISOString();
+  const ls = await pref(LS), used: Usage = { model: "" };
+  const old = ((ls.trends_history || []) as any[]).flatMap((w) => (w.items || []).map((x: any) => x.en || x.title)).slice(0, 30);
+  const out = await ask([WORK], `You are the trends agent. Search the web (one search per topic, in Arabic or English) for what changed recently in Riyadh and Saudi Arabia that matters to a facade stone, marble, granite and porcelain installation company:
+1. new building projects in Riyadh (villas, compounds, towers, commercial) that will need facades in the coming months;
+2. rules for facades (Saudi Building Code, Riyadh or municipality facade and architecture codes, fire rules for cladding);
+3. stone, marble, granite and porcelain supply and prices in Saudi Arabia;
+4. what competing facade contractors in Riyadh now offer or advertise;
+5. what people ask about facades online now (designs, materials, prices).
+Return ONLY JSON: {"trends":[{"title":"<max 12 words, simple Roman Urdu>","fact":"<what is happening, 1-2 sentences in simple Roman Urdu, with the number or date from the source>","for_us":"<what it means for Al-Swati, one sentence in simple Roman Urdu>","en":"<the trend and what it means for us, one English sentence for the other agents>","source":"<the URL you read it on>","date":"<the source's date, if shown>"}],
+ "proposals":[{"title":"<max 14 words: what we should do because of a trend>","body":"<3-5 lines: what exactly, where (which page, article, video or quotation practice), and which trend it answers>"}]}
+At most 5 trends and 2 proposals. Only what you saw in this search's results, each with its URL; skip anything older than about 3 months or without a source. Never invent projects, figures or companies. Do not repeat these earlier trends unless something new happened: ${JSON.stringify(old)}
+THIS MONTH'S PLAN: ${planText(ls)}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}`, 3500, used, 6);
+  const items = ((out.trends || []) as any[]).filter((x) => /^https?:\/\//i.test(String(x.source || ""))).slice(0, 5)
+    .map((x) => ({ title: clean(x.title, 140), fact: clean(x.fact, 400), for_us: clean(x.for_us, 300), en: clean(x.en, 300), source: clean(x.source, 300), date: clean(x.date, 40) }));
+  const at = new Date().toISOString();
+  ls.trends = { at, items, model: used.model };
+  ls.trends_history = [{ at, items }, ...(ls.trends_history || [])].slice(0, 8);
+  await savePref(LS, ls);
+  const n = await propose("trends", "website", ((out.proposals || []) as any[]).slice(0, 2).map((p) => ({ title: `Trend: ${clean(p.title, 130)}`, body: clean(p.body, 2500), data: { type: "trend" } })));
+  return `trends: ${items.length}, proposals: ${n}`;
+}
+
 // ───────── Main agent: reads what the others found and decides ─────────
 async function decide(s: any, force: boolean) {
   const { data: reps } = await db.from("agent_reports").select("id, summary, items, created_at").eq("for_role", "admin").order("created_at", { ascending: false }).limit(1);
   const rep = reps?.[0];
   if (!rep || riyadhDay(rep.created_at) !== riyadhDay()) return "no report today yet";
   if (!force && s.decided_report === rep.id) return "already decided";
-  const [{ data: ledger }, { data: subs }, seo, inbox] = await Promise.all([db.from("project_ledger").select("*"), db.from("sub_ledger").select("*").limit(40), pref("seo_state"), waitingRows()]);
+  const [{ data: ledger }, { data: subs }, seo, inbox, ls] = await Promise.all([db.from("project_ledger").select("*"), db.from("sub_ledger").select("*").limit(40), pref("seo_state"), waitingRows(), pref(LS)]);
   const used: Usage = { model: "" };
   const out = (await ask([MAIN, ...MAIN_FALLBACK], `You are the main agent of the company's ERP: the one who decides. The other agents only collect and prepare. Read everything below and decide for the owner, Hussain. He reads simple Roman Urdu (Urdu in Latin letters); numbers as digits.
 
@@ -103,12 +249,16 @@ Return ONLY this JSON:
 Do the checking yourself. Never tell him to check, review, find out, look into or make a plan: work it out from the data and give him the result in "detail" (for money owed to subcontractors: who is owed how much, from SUBCONTRACTORS; for a loss: which numbers make it). A decision is only something he alone can do: approve, pay, call someone, or give a number that is missing; if the data cannot explain something, name exactly the number that is missing. In PROJECTS, profit = net + loan_deducted - cost - sub_work (work done x subcontractor rate), so a "loss" with a low cost usually means subcontract work that is done but not yet paid: show that sum instead of calling it a mismatch.
 He has said he looks only at money and the team runs the rest: so decisions are only about money (who owes, who is to be paid, a loss, a price, a bill or a measurement waiting for his yes). Anything about the website, content or the app you settle yourself through "orders" and never put in "decisions".
 At most 3 decisions, most important first: money at risk and deadlines before everything else. At most 3 orders. If there is nothing only he can do, return empty lists and say so in the summary. Use only the data below.
+Orders serve THIS MONTH'S PLAN: each order names the target it works for, follows the strong lessons, and never repeats work the lessons say did not work. In the summary's Website line, say in a few words how the month's targets stand.
 
 WHAT THE AGENTS FOUND TODAY: ${JSON.stringify((rep.items || []).slice(0, 80))}
 PROJECTS (SAR, m²): ${JSON.stringify(ledger || [])}
 SUBCONTRACTORS (m² done, earned, paid): ${JSON.stringify(subs || [])}
 WEBSITE, last 28 days: ${JSON.stringify({ totals: seo.summary?.totals, close_to_page_1: (seo.summary?.striking || []).slice(0, 6), falling: seo.summary?.down || [], visitors: seo.summary?.web?.week })}
-ALREADY WAITING FOR HIS YES: ${JSON.stringify(inbox.filter((x: any) => x.status === "waiting").map((x: any) => x.source + ": " + x.title).slice(0, 20))}`, 3500, used));
+ALREADY WAITING FOR HIS YES: ${JSON.stringify(inbox.filter((x: any) => x.status === "waiting").map((x: any) => x.source + ": " + x.title).slice(0, 20))}
+THIS MONTH'S PLAN AND PROGRESS: ${planText(ls)}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
+TRENDS THIS WEEK: ${trendsText(ls)}`, 3500, used));
   const summary = clean(out.summary, 1600);
   if (summary.split("\n").length >= 4) await db.from("agent_reports").update({ summary }).eq("id", rep.id);
   s.decided_report = rep.id; s.decided_at = new Date().toISOString(); s.model = used.model;
@@ -129,9 +279,12 @@ async function ranking(s: any) {
   (old || []).forEach((x: any) => busy.add(String(x.data?.keyword || "")));
   const todo = near.filter((x: any) => !busy.has(x.q)).slice(0, 8);
   if (!todo.length) return "every close keyword already has a proposal";
-  const used: Usage = { model: "" };
+  const used: Usage = { model: "" }, ls = await pref(LS);
   const out = (await ask([WORK], `You are the ranking agent. These Google searches show our website between position 4 and 30 (q = search, pos = average position, was = position 28 days before, impr = times shown, page = our page that ranks). Pick the 3 with the best chance to reach page 1 and write ONE concrete change for each page.
 ${orderFor(s, "ranking") ? "The main agent's order for this week: " + orderFor(s, "ranking") : ""}
+Prefer the searches named in this month's targets. Follow the lessons from our own results; do not propose a kind of change they say did not work.
+THIS MONTH'S PLAN: ${planText(ls)}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
 Return ONLY JSON: {"proposals":[{"keyword":"<q exactly>","page":"<page>","pos":<number>,"title":"<max 14 words: what to change>","change":"<the change, ready to apply: new title tag (max 60 characters), new meta description (max 155), and one section to add with its heading and 80-120 words of text in the page's language (Arabic page → Arabic). End with one line: Why: <reason from the numbers>>"}]}
 DATA: ${JSON.stringify(todo)}`, 3000, used));
   const n = await propose("ranking", "website", (out.proposals || []).slice(0, 3).map((p: any) => ({ title: `Google: "${clean(p.keyword, 80)}" is at position ${p.pos}. ${clean(p.title, 120)}`, body: `Page: ${clean(p.page, 200)}\n\n${clean(p.change, 3500)}`, data: { keyword: clean(p.keyword, 120), page: clean(p.page, 200), pos: p.pos, type: "page_change" } })));
@@ -143,18 +296,22 @@ async function ideas(s: any) {
   s.last_ideas = new Date().toISOString();
   const open = (await waitingRows("ideas")).filter((x: any) => x.status === "waiting");
   if (open.length >= 6) return "6 ideas are still unread";
-  const [seo, { data: posts }, { data: past }] = await Promise.all([pref("seo_state"), db.from("blog_posts").select("title, area").order("created_at", { ascending: false }).limit(80),
-    db.from("agent_inbox").select("title").eq("source", "ideas").order("created_at", { ascending: false }).limit(60)]);
+  const [seo, { data: posts }, { data: past }, ls] = await Promise.all([pref("seo_state"), db.from("blog_posts").select("title, area").order("created_at", { ascending: false }).limit(80),
+    db.from("agent_inbox").select("title").eq("source", "ideas").order("created_at", { ascending: false }).limit(60), pref(LS)]);
   const used: Usage = { model: "" };
   const out = (await ask([WORK, FAST], `You are the ideas agent for the company's growth. Give 3 new ideas for this week that can bring client queries from Google, Google Maps, YouTube Shorts or TikTok. Each one different in type when possible. Base them on what people really search (data below); never repeat something already written or already proposed.
 ${orderFor(s, "ideas") ? "The main agent's order for this week: " + orderFor(s, "ideas") : ""}
-Return ONLY JSON: {"ideas":[{"type":"post|district|video|gbp","lang":"ar|en","title":"<the idea as a title, max 14 words>","keyword":"<the search it aims at>","plan":"<3 short lines: what it contains, why now (the number), what the owner must give if anything (a photo, a rate)>"}]}
+Each idea serves one of this month's targets and follows the lessons from our own results. At most 1 of the 3 may be a test of something the lessons do not cover yet: say what it will teach us.
+Return ONLY JSON: {"ideas":[{"type":"post|district|video|gbp","lang":"ar|en","title":"<the idea as a title, max 14 words>","keyword":"<the search it aims at>","plan":"<3 short lines: what it contains, why now (the number), what the owner must give if anything (a photo, a rate)>","follows":"<the lesson or target it follows, or 'test: <what it will teach us>'>"}]}
+THIS MONTH'S PLAN: ${planText(ls)}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
+TRENDS THIS WEEK: ${trendsText(ls)}
 SEARCHES CLOSE TO PAGE 1: ${JSON.stringify((seo.summary?.striking || []).slice(0, 10))}
 TOP SEARCHES: ${JSON.stringify((seo.summary?.top || []).slice(0, 8))}
 PAGES ALREADY WRITTEN: ${JSON.stringify((posts || []).map((p: any) => p.title))}
 IDEAS ALREADY PROPOSED: ${JSON.stringify((past || []).map((p: any) => p.title))}`, 1800, used));
   const label: Record<string, string> = { post: "Blog post", district: "District page", video: "Short video", gbp: "Google Maps post" };
-  const n = await propose("ideas", "website", (out.ideas || []).slice(0, 3).map((x: any) => ({ title: `${label[x.type] || "Idea"}: ${clean(x.title, 130)}`, body: `Aims at: ${clean(x.keyword, 120)}\n\n${clean(x.plan, 1200)}`, data: { type: ["post", "district", "video", "gbp"].includes(x.type) ? x.type : "post", lang: x.lang === "ar" ? "ar" : "en", keyword: clean(x.keyword, 100), idea: clean(x.title, 130) } })));
+  const n = await propose("ideas", "website", (out.ideas || []).slice(0, 3).map((x: any) => ({ title: `${label[x.type] || "Idea"}: ${clean(x.title, 130)}`, body: `Aims at: ${clean(x.keyword, 120)}\n\n${clean(x.plan, 1200)}${x.follows ? `\n\nSeekh / target: ${clean(x.follows, 240)}` : ""}`, data: { type: ["post", "district", "video", "gbp"].includes(x.type) ? x.type : "post", lang: x.lang === "ar" ? "ar" : "en", keyword: clean(x.keyword, 100), idea: clean(x.title, 130), follows: clean(x.follows, 240) || undefined } })));
   return `ideas: ${n}`;
 }
 
@@ -164,9 +321,10 @@ async function competitor(s: any) {
   const seo = await pref("seo_state");
   const mine = (seo.summary?.striking || []).slice(0, 3).map((x: any) => x.q);
   const kws = [...new Set([...mine, "تركيب حجر واجهات الرياض", "تركيب رخام واجهات الرياض", "stone cladding contractor Riyadh", "mechanical fixing stone facade Saudi Arabia"])].slice(0, 5);
-  const used: Usage = { model: "" };
+  const used: Usage = { model: "" }, ls = await pref(LS);
   const out = (await ask([WORK], `You are the competitor agent. Search the web for each of these searches (one search each) and look at who shows up in Saudi Arabia: ${JSON.stringify(kws)}.
 ${orderFor(s, "competitor") ? "The main agent's order for this week: " + orderFor(s, "competitor") : ""}
+THIS MONTH'S PLAN: ${planText(ls)}
 Then return ONLY JSON: {"competitors":[{"name":"","site":"","strong":"<what their site has that helps them rank: page types, calculators, galleries, Arabic pages, reviews; one sentence, only what you saw>"}],
  "proposals":[{"title":"<max 14 words: what we should add or change>","body":"<what exactly, on which of our pages or as which new page, and which competitor shows it works; 3-5 lines. Only things a cladding contractor can honestly do>"}]}
 At most 6 competitors (real companies you saw in the results, no directories) and at most 3 proposals. These are web search results, not exact Google positions: do not state positions.`, 3500, used, 5));
@@ -183,20 +341,23 @@ async function triage(_s: any) {
   const { data: wait } = await db.from("agent_inbox").select("title").eq("status", "waiting").neq("kind", "request").limit(20);
   const room = Math.max(0, 5 - (wait || []).length);
   const { data: past } = await db.from("agent_inbox").select("title, status, result").in("status", ["done", "rejected"]).eq("kind", "approval").gte("created_at", new Date(Date.now() - 30 * D).toISOString()).order("created_at", { ascending: false }).limit(40);
-  const seo = await pref("seo_state");
+  const [seo, ls] = await Promise.all([pref("seo_state"), pref(LS)]);
   const used: Usage = { model: "" };
   const out = await ask([MAIN, ...MAIN_FALLBACK], `You are the main agent: the one who decides. The growth agents prepared the proposals below. The owner, Hussain, has said: he looks only at money; everything else you decide and the team does without asking him. Decide as a careful owner would: only what should bring client queries or remove a real fault, never busywork. For each proposal choose:
 "owner" = ONLY when it touches money: a price or rate shown on the website, the calculator or a quotation, spending money (a paid tool, an advert, a purchase), a discount or an offer. Also when it cannot be done without something only he has (a real site photo, a fact about a project): then say in "benefit" exactly what he must give.
 "auto"  = worth doing and touches no money: it is done without asking him (a page improved, a new page or article, a title or description, a fix). Be strict: choose it only when the expected gain is clear from the numbers.
 "drop"  = weak, a repeat of something already waiting or done, not honest for a cladding contractor, or little benefit for the work it needs.
 Talking about cost is not money: a page that explains what moves the price without printing a figure is "auto"; only a figure, a rate or spending is "owner".
+Prefer what serves THIS MONTH'S PLAN or follows a strong lesson; "drop" a proposal that repeats a kind of work the lessons say did not work, and say which lesson.
 First read ALREADY DONE OR DROPPED: a proposal that repeats one of those, asks for a page that already exists, or says something that was checked and found untrue there, is "drop" with that reason.
 At most ${room} may be "owner".
 Return ONLY JSON: {"items":[{"n":<number>,"action":"owner|auto|drop","score":<1-10>,"benefit":"<simple Roman Urdu, one line: what the company gains and the number behind it; no invented numbers>","reason":"<for drop: why, one short line in Roman Urdu>"}]}
 PROPOSALS: ${JSON.stringify(rows.map((r: any, i: number) => ({ n: i + 1, from: r.source, type: r.data?.type, title: r.title, text: String(r.body || "").slice(0, 600) })))}
 ALREADY WAITING FOR HIM: ${JSON.stringify((wait || []).map((w: any) => w.title))}
 ALREADY DONE OR DROPPED, last 30 days (what was found): ${JSON.stringify((past || []).map((x: any) => ({ title: x.title, status: x.status, found: String(x.result || "").slice(0, 220) })))}
-WEBSITE, last 28 days: ${JSON.stringify({ totals: seo.summary?.totals, visitors: seo.summary?.web?.week })}`, 2500, used);
+WEBSITE, last 28 days: ${JSON.stringify({ totals: seo.summary?.totals, visitors: seo.summary?.web?.week })}
+THIS MONTH'S PLAN: ${planText(ls)}
+LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}`, 2500, used);
   let owner = 0, auto = 0, drop = 0;
   for (const it of (out.items || []) as any[]) {
     const row: any = rows[Number(it.n) - 1];
@@ -216,7 +377,7 @@ WEBSITE, last 28 days: ${JSON.stringify({ totals: seo.summary?.totals, visitors:
   return `sorted with ${used.model}: ${owner} for the owner, ${auto} done by itself, ${drop} dropped`;
 }
 
-const JOBS: Record<string, (s: any, force: boolean) => Promise<string>> = { main: decide, ranking, ideas, competitor, triage };
+const JOBS: Record<string, (s: any, force: boolean) => Promise<string>> = { main: decide, ranking, ideas, competitor, triage, results, plan, lessons, trends };
 /** Scheduler: at most one job per call, the one that is most overdue. */
 async function tick() {
   const s = await pref("brain_state");
@@ -226,9 +387,17 @@ async function tick() {
   const { data: reps } = await db.from("agent_reports").select("id, created_at").eq("for_role", "admin").order("created_at", { ascending: false }).limit(1);
   if (reps?.[0] && riyadhDay(reps[0].created_at) === riyadhDay() && s.decided_report !== reps[0].id) job = "main";
   else if (((await db.from("agent_inbox").select("id", { count: "exact", head: true }).eq("status", "review")).count || 0) > 0) job = "triage";
-  else if (hour >= 6 && hour <= 21 && due(s.last_ideas, 22 * H)) job = "ideas";
-  else if (due(s.last_rank, 6.5 * D)) job = "ranking";
-  else if (due(s.last_comp, 6.5 * D)) job = "competitor";
+  else {
+    const ls = await pref(LS);
+    // a job that asks the AI and fails is tried again after some hours, not every 30 minutes
+    if (due(s.last_results, 20 * H) || ls.results_more) job = "results";
+    else if (ls.plan?.month !== riyadhMonth() && due(s.last_plan_try, 6 * H)) job = "plan";
+    else if (due(s.last_lessons_try, 12 * H) && (ls.lessons_due || (due(ls.lessons_at, 7 * D) && await checksSince(ls.lessons_at) >= 4))) job = "lessons";
+    else if (hour >= 6 && hour <= 21 && due(s.last_ideas, 22 * H)) job = "ideas";
+    else if (due(s.last_rank, 6.5 * D)) job = "ranking";
+    else if (due(s.last_comp, 6.5 * D)) job = "competitor";
+    else if (due(s.last_trends, 6.5 * D)) job = "trends";
+  }
   if (!job) return { ok: true, did: "nothing due" };
   return run(job, false, s);
 }
@@ -238,7 +407,7 @@ async function run(job: string, force: boolean, s0?: any) {
   try {
     did = await JOBS[job](s, force); s.error = null;
     // What a growth agent just prepared is sorted by the main agent straight away.
-    if (["ranking", "ideas", "competitor"].includes(job)) did += "; " + await triage(s);
+    if (["ranking", "ideas", "competitor", "trends"].includes(job)) did += "; " + await triage(s);
   } catch (e) { did = did || "failed"; s.error = `${job}: ${String((e as Error).message || e).slice(0, 300)}`; }
   s.last = { job, did, at: new Date().toISOString() };
   await savePref("brain_state", s);

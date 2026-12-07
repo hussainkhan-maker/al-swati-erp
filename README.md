@@ -30,6 +30,7 @@ Ek hi code se **Android** aur **iPhone** dono ki app banti hai. Data, login, pho
 - **Meri pasand (AI agents screen):** target margin, kam se kam margin, rate kis par round ho, quotation kitne din valid, payment terms. Advisor aur checks inhi par chalte hain.
 - **Quotation PDF aur bhejna:** subtotal, VAT 15%, total, validity aur terms ke saath PDF. Cost se neeche koi line ho to PDF nahi banti. Phir WhatsApp 1, WhatsApp 2 ya email.
 - **AI agents screen, har account ka apna assistant, subah 7 baje main agent ka report, audit log.**
+- **Seekhne wala system:** website ki har tabdeeli (naya article, ilaqe ya project ka page, page upgrade) 14 aur 28 din baad Google aur website ke numbers se naapi jati hai (kaam aaya / farq nahi / nuqsan). Main agent har mahine 3 target aur plan banata hai, mahine ke aakhir mein hisaab likhta hai, natijon se sabaq banata hai jo har agent parhta hai, aur trends agent har hafte bazar ki nayi baatein dhoondta hai. Home par "Is mahine ke target" aur "System kya seekh raha hai". Code: `supabase/functions/brain/learn.ts`.
 - **Offline:** internet na ho to entry phone mein mehfooz rehti hai aur internet aane par khud upload ho jati hai.
 - **Location:** sirf subah 6 se shaam 6 tak.
 

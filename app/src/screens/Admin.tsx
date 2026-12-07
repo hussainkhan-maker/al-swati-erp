@@ -11,6 +11,7 @@ import { ai, supabase } from "../lib/supabase";
 import { CaseStudyButton, openGrowthAt } from "./Growth";
 import { WHO } from "./Inbox";
 import { Bars, Btn, Card, Checks, CountUp, DEEP, ELEV, Empty, Fold, Marble, notify, SectionHead, Segmented, StatStrip, Field, H1, H2, Icon, Kpi, MonthCal, Photo, Pill, Rise, Row, Screen, Select, Sheet, T, Table, Tabs, Tile, useColors, useWide } from "../ui";
+import Learning from "./Learning";
 
 const sum = (a: any[], k: string) => a.reduce((s, x) => s + (Number(x[k]) || 0), 0);
 const TYPE: Record<string, string> = { income: "Income", loan: "Loan", purchase: "Purchase", expense: "Expense", subpay: "Sub payment" };
@@ -421,10 +422,10 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
       <Sheet open={!!kd} onClose={() => setKd(null)} title={kd ? KD[kd][0] : ""}>{kd ? KD[kd][1]() : null}</Sheet>
       {wide ? (
         <View style={{ flexDirection: "row", gap: 18, alignItems: "flex-start" }}>
-          <View style={{ flex: 2.2, gap: 16 }}><Rise i={0}>{hero}</Rise><Rise i={1}>{bento}</Rise>{decided}{board}<Rise i={2}>{kpis}</Rise><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}><View style={{ flex: 1.3, minWidth: 280 }}>{chartCard}</View><View style={{ flex: 1, minWidth: 280 }}>{recentCard}</View></View>{table}</View>
+          <View style={{ flex: 2.2, gap: 16 }}><Rise i={0}>{hero}</Rise><Rise i={1}>{bento}</Rise>{decided}{board}<Learning /><Rise i={2}>{kpis}</Rise><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}><View style={{ flex: 1.3, minWidth: 280 }}>{chartCard}</View><View style={{ flex: 1, minWidth: 280 }}>{recentCard}</View></View>{table}</View>
           <View style={{ flex: 1, gap: 16, minWidth: 300 }}>{side}</View>
         </View>
-      ) : <><Rise i={0}>{hero}</Rise><Rise i={1}>{bento}</Rise>{decided}{board}<Rise i={2}>{kpis}</Rise>{chartCard}{side}{recentCard}{table}</>}
+      ) : <><Rise i={0}>{hero}</Rise><Rise i={1}>{bento}</Rise>{decided}{board}<Learning /><Rise i={2}>{kpis}</Rise>{chartCard}{side}{recentCard}{table}</>}
     </Screen>
   );
 }

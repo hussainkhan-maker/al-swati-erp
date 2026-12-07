@@ -274,6 +274,11 @@ function sameTopic(live: any[], q: string, ar: boolean) {
 async function weekly(s: any) {
   const a = s.summary, urls = await sitemap();
   const { data: posts } = await db.from("blog_posts").select("title, lang, keywords").order("created_at", { ascending: false }).limit(60);
+  // What the main agent learned from our own measured results, and this month's targets (preferences.learning_state)
+  const { data: lsRow } = await db.from("preferences").select("value").eq("key", "learning_state").maybeSingle();
+  const ls: any = lsRow?.value || {};
+  const lessons = ((ls.lessons || []) as any[]).map((x) => `- [${x.strength}] ${x.en}`).join("\n");
+  const targets = ls.plan?.targets ? JSON.stringify(ls.plan.targets.map((t: any) => ({ metric: t.metric, q: t.q, goal: t.goal }))) : "";
   const out = asJson(await write("weekly", `${s.google?.linked && a?.totals?.days ? "Google Search Console for al-swaticontracting.com:" : "Google Search Console is NOT linked to the ERP yet: there are NO Google numbers. Never write 0 clicks or 0 impressions; say in one line that Google numbers start once it is linked, and ignore the empty Google lines below:"}
 Last 28 days vs the 28 days before: ${JSON.stringify(a?.totals || {})}
 Searches close to page 1 (average position 4-30): ${JSON.stringify(a?.striking || [])}
@@ -282,7 +287,7 @@ Pages with most clicks: ${JSON.stringify(a?.pages || [])}
 Website quote-form leads and WhatsApp/call/email clicks (last 7 days, last 28 days): ${JSON.stringify(a?.web || {})}
 Pages already on the website: ${urls.join(" ").slice(0, 3000)}
 Blog posts already written: ${JSON.stringify((posts || []).map((p: any) => p.title)).slice(0, 2500)}
-
+${lessons ? "Lessons from our own measured results (follow the strong ones when you choose the topics):\n" + lessons + "\n" : ""}${targets ? "This month's targets (a topic that serves one is better): " + targets + "\n" : ""}
 1) Write the owner's weekly SEO report in ROMAN URDU (Urdu written in English letters, like \"Is hafte Google par 12 clicks aaye, pichle mahine se 3 zyada\"), never in English sentences. Numbers as digits, at most 5 short lines: how the website did (clicks, impressions, average position, change), the 2-3 searches closest to page 1, website leads, and the 2 blog drafts you will write this week. Do not promise any other work. Use only the numbers above.
 2) Choose exactly 2 new blog topics, 1 English and 1 Arabic, that target real searches above (prefer phrases with impressions at position 5-30) and are not already covered by a page or post (a topic whose main search an existing page or post already answers is NOT new: pick another). For the Arabic topic prefer a question people type (كم سعر، كيف، ما هو، ما الفرق، هل) - AI assistants and Google answer those from pages that answer them directly. With no data yet, choose phrases clients in Riyadh really type when they need a stone, marble, granite or porcelain cladding contractor (facades and walls, mechanical dry-fix fixing). Every topic must be about cladding of facades or walls with natural stone, marble, granite or porcelain, or about mechanical (dry-fix) fixing - never about flooring, floor tiles, paving, stairs or countertops, even if such searches appear above. Practical and useful, never clickbait.
 Return JSON only: {"report":"<lines separated by \\n>","topics":[{"title":"","lang":"en|ar","keyword":"<main search phrase>","why":"<one line, Roman Urdu>"}]}`, { max: 1500 }));
