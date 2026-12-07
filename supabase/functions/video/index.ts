@@ -161,6 +161,9 @@ async function nextSlot(skipId: string) {
   throw new Error("no free slot in the next 60 days");
 }
 const noAngles = (s: string) => s.replace(/[<>]/g, "");
+// The first lines of every YouTube description send viewers to the cost calculator (owner, 7 Dec 2026): people use it when it is in front of them.
+const CALC_LINES = "احسب تكلفة واجهتك في دقيقة: https://al-swaticontracting.com/ar/stone-cladding-cost-calculator/\nFacade cost calculator: https://al-swaticontracting.com/stone-cladding-cost-calculator/\n\n";
+const withCalc = (d: string) => (/stone-cladding-cost-calculator/.test(d) ? d : CALC_LINES + d);
 async function ytUpload(v: any, publishAt: string | null) {
   const token = await ytToken();
   const { data: blob, error } = await db.storage.from("videos").download(v.video_path);
@@ -168,7 +171,7 @@ async function ytUpload(v: any, publishAt: string | null) {
   const tags = String(v.youtube_tags || "").split(",").map((t) => noAngles(t).trim()).filter(Boolean);
   while (tags.join(",").length > 450) tags.pop();
   const meta = {
-    snippet: { title: noAngles(clean(v.youtube_title || v.title_ar || "AL-Swati", 100)), description: noAngles(clean(v.youtube_description, 4900)), tags, categoryId: "27", defaultLanguage: "ar", defaultAudioLanguage: "ar" },
+    snippet: { title: noAngles(clean(v.youtube_title || v.title_ar || "AL-Swati", 100)), description: noAngles(clean(withCalc(String(v.youtube_description || "")), 4900)), tags, categoryId: "27", defaultLanguage: "ar", defaultAudioLanguage: "ar" },
     status: { privacyStatus: publishAt ? "private" : "public", ...(publishAt ? { publishAt } : {}), selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: "youtube" },
   };
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
