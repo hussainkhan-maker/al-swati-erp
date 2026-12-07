@@ -619,7 +619,8 @@ Deno.serve(async (req) => {
       if ((count ?? 0) >= 8) return json({ ok: true });
       const row = { page: clean(p.page, 200), lang: p.lang === "ar" ? "ar" : "en", ref: clean(p.ref, 100), utm: clean(p.utm, 200), ip_hash };
       if (p.action === "event") {
-        if (!["whatsapp", "call", "email", "estimate"].includes(p.kind)) return json({ error: "Unknown kind" }, 400); // estimate: the cost calculator was used
+        // estimate: the cost calculator was used; estimate_share: a visitor shared his estimate; estimate_open: someone opened a shared estimate
+        if (!["whatsapp", "call", "email", "estimate", "estimate_share", "estimate_open"].includes(p.kind)) return json({ error: "Unknown kind" }, 400);
         // a WhatsApp tap carries the reference code that ends the client's first message (W + 5 letters or digits)
         const code = p.kind === "whatsapp" && /^W[0-9A-Z]{5}$/.test(String(p.code || "")) ? String(p.code) : null;
         await db.from("web_events").insert({ ...row, kind: p.kind, ...(code ? { code } : {}) });
