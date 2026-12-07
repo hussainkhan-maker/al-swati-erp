@@ -154,19 +154,27 @@ Projects: the team calls a project by its area or any nickname. If the context h
     }
     // A staff member named a project the app does not have, and said yes to adding it. It is made on Abu's side (the owner's
     // own projects stay his), the person who asked is put on it, and the owner is told in his approvals list. At most 3 a day each.
+    // A staff member's project stays "pending" until the owner's Approve.
     if (p.action === "make_project") {
-      const name = String(p.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60);
+      const name = String(p.name || "").replace(/[\u0000-\u001f<>*]/g, "").trim().slice(0, 60); // "*" is a wildcard in the database search
       if (name.length < 2) return json({ error: "No project name" }, 400);
-      const { data: same } = await db.from("projects").select("id, name").ilike("name", name).limit(1);
-      if (same?.[0]) return json({ id: same[0].id, name: same[0].name, existed: true });
+      // Same name (any case): "%" and "_" are plain letters here, never wildcards. An existing project is handed back only
+      // when this person may use it; otherwise the name is taken, and nothing about that project is said.
+      const { data: same } = await db.from("projects").select("id, name, owner").ilike("name", name.replace(/[\\%_]/g, (m) => "\\" + m)).limit(1);
+      if (same?.[0]) {
+        const mine = prof.role === "admin" || (prof.role === "abu" && same[0].owner === "abu")
+          || (prof.role === "supervisor" && !!(await db.from("project_members").select("project_id").eq("project_id", same[0].id).eq("user_id", who.user.id).maybeSingle()).data);
+        if (!mine) return json({ error: "Is naam ka project pehle se hai. Owner se poochein." }, 409);
+        return json({ id: same[0].id, name: same[0].name, existed: true });
+      }
       const since = new Date(Date.now() - 864e5).toISOString();
       const { count } = await db.from("projects").select("id", { count: "exact", head: true }).eq("created_by", who.user.id).gte("created_at", since);
       if (prof.role !== "admin" && (count ?? 0) >= 3) return json({ error: "3 new projects today already. Ask the owner." }, 429);
-      const { data: made, error: me } = await db.from("projects").insert({ name, owner: prof.role === "admin" ? "admin" : "abu", status: "active", created_by: who.user.id }).select("id, name").single();
+      const { data: made, error: me } = await db.from("projects").insert({ name, owner: prof.role === "admin" ? "admin" : "abu", status: prof.role === "admin" ? "active" : "pending", created_by: who.user.id }).select("id, name").single();
       if (me || !made) return json({ error: me?.message || "Could not add the project" }, 500);
       if (prof.role === "supervisor") await db.from("project_members").insert({ project_id: made.id, user_id: who.user.id }).then(() => {}, () => {});
       const { data: me2 } = await db.from("profiles").select("name").eq("id", who.user.id).single();
-      await db.from("agent_inbox").insert({ source: "staff", kind: "approval", area: "site", status: "waiting", title: `Naya project: ${name} (${me2?.name || prof.role} ne bol kar banaya)`, body: `${me2?.name || prof.role} ne is project ka naam liya jo app me nahi tha, aur us ki haan pe ye Abu ke hisse me ban gaya.\nApprove = project rehne dein; phir Projects me khol kar service fee, client aur company bhar dein.\nReject = project band ho jayega.`, data: { type: "new_project", project_id: made.id, from: me2?.name || "", role: prof.role, benefit: "Naya project: details bharni hain" } }).then(() => {}, () => {});
+      await db.from("agent_inbox").insert({ source: "staff", kind: "approval", area: "site", status: "waiting", title: `Naya project: ${name} (${me2?.name || prof.role} ne bol kar banaya)`, body: `${me2?.name || prof.role} ne is project ka naam liya jo app me nahi tha, aur us ki haan pe ye Abu ke hisse me ban gaya.\nYeh aap ki haan tak "pending" rahega.\nApprove = project chalu; phir Projects me khol kar service fee, client aur company bhar dein.\nReject = project band ho jayega.`, data: { type: "new_project", project_id: made.id, from: me2?.name || "", role: prof.role, benefit: "Naya project: details bharni hain" } }).then(() => {}, () => {});
       return json({ id: made.id, name: made.name });
     }
     // A correction said on a sheet that already has lines ("the 5 columns make them 4", "line 3 delete", "door khasam 2 by 1
