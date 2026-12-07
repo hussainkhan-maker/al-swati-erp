@@ -206,7 +206,13 @@ async function analyse() {
   }
   const pos = (a?: Seen) => (a && a.i ? r1(a.p / a.i) : null);
   const mainPage = (a: Agg) => Object.entries(a.pages).sort((x, y) => y[1].i - x[1].i)[0]?.[0] || "";
-  const list = Object.entries(now).map(([q, a]) => ({ q, clicks: a.c, impr: a.i, pos: pos(a)!, was: pos(before[q]), page: short(mainPage(a)) }));
+  // Every search: how often Google showed us for it (any page), and the position of the page it shows most. An average over
+  // several of our pages says little (it moves whenever Google tries another page). The earlier position only when that
+  // page was seen often enough then, so a single showing is never read as where we stood.
+  const list = Object.entries(now).map(([q, a]) => {
+    const p = mainPage(a), n = a.pages[p], b = before[q]?.pages[p];
+    return { q, clicks: a.c, impr: a.i, pos: pos(n)!, was: b && b.i >= MOVE_MIN_IMPR && n.i >= MOVE_MIN_IMPR ? pos(b) : null, page: short(p) };
+  });
   // Rising and falling: the same page, compared with itself, and only with enough data on both sides. A search seen once or
   // twice in the earlier 28 days has no real position to compare with, and an average over several of the company's pages
   // moves whenever Google tries another page for that search, though no page went down.
