@@ -277,7 +277,7 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
     lateInv.slice(0, 2).forEach((v: any) => notify({ key: "late|" + v.id, agent: "Money agent", title: `Invoice ${v.invoice_no} is ${v.age} days late`, sub: `${money(v.left)} SAR still to come, ${pname(d, v.project_id)}` }));
   }, [loading, apN, lateInv.length, inboxWait.length]);
   const numTile = (label: string, n: number, unit: string, note: React.ReactNode, onPress: (() => void) | undefined, big = false) => (
-    <Pressable disabled={!onPress} onPress={onPress} style={({ hovered, pressed }: any) => [{ flex: 1, minWidth: 150, backgroundColor: c.surface, borderRadius: 22, padding: big ? 22 : 18, gap: 6, justifyContent: "space-between", minHeight: big ? 150 : 124 }, ELEV,
+    <Pressable disabled={!onPress} onPress={onPress} style={({ hovered, pressed }: any) => [{ ...(big && !wide ? { flexShrink: 0 } : { flex: 1 }), minWidth: 150, backgroundColor: c.surface, borderRadius: 22, padding: big ? 22 : 18, gap: 6, justifyContent: "space-between", minHeight: big ? 150 : 124 }, ELEV,
       { transitionProperty: "transform, box-shadow", transitionDuration: "200ms", cursor: onPress ? "pointer" : "default" } as any, hovered ? { transform: [{ translateY: -3 }] } : null, pressed ? { transform: [{ scale: 0.98 }] } : null]}>
       <T size={13} muted>{label}</T>
       <View style={{ gap: 2 }}>
@@ -288,7 +288,7 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
   );
   const bento = (
     <View style={{ flexDirection: wide ? "row" : "column", gap: 14, alignItems: "stretch" }}>
-      <View style={[{ flex: 1.35, backgroundColor: DEEP.bg, borderRadius: 22, padding: wide ? 24 : 18, gap: 4, overflow: "hidden", minHeight: wide ? 288 : undefined }, ELEV]}>
+      <View style={[{ flex: wide ? 1.35 : undefined, backgroundColor: DEEP.bg, borderRadius: 22, padding: wide ? 24 : 18, gap: 4, overflow: "hidden", minHeight: wide ? 288 : undefined }, ELEV]}>
         <Marble o={0.6} />
         <T size={wide ? 28 : 22} bold color="#FFFFFF" style={{ letterSpacing: -0.8, lineHeight: wide ? 34 : 28, fontWeight: "700", marginBottom: 8 }}>
           {loading ? "Checking what needs you…" : apN ? `${apN} ${apN === 1 ? "approval" : "approvals"} ` : "All clear. "}{loading ? null : <T size={wide ? 28 : 22} bold color={DEEP.muted} style={{ letterSpacing: -0.8, fontWeight: "700" }}>{apN ? "waiting for you." : "Nothing needs you."}</T>}
@@ -314,9 +314,9 @@ export function Dashboard({ go }: { go?: (k: string) => void } = {}) {
         <View style={{ flex: 1 }} />
         {nextStep ? <T size={13} color={DEEP.muted} style={{ marginTop: 10 }}><T size={13} bold color={DEEP.glow}>Next step: </T>{nextStep}</T> : null}
       </View>
-      <View style={{ flex: 1, gap: 14 }}>
+      <View style={{ flex: wide ? 1 : undefined, gap: 14 }}>
         {numTile("Clients still owe", owesN, "SAR", <><T size={13} muted>{`Unpaid work ${money(owesN - retAll)} + retention they keep ${money(retAll)}`}</T><T size={13} color={lateInv.length ? c.bad : c.good}>{lateInv.length ? `${plural(lateInv.length, "invoice", "invoices")} late, longest ${lateInv[0].age} days` : waiting.length ? `${plural(waiting.length, "invoice", "invoices")} waiting, none late` : "No invoice is waiting"}</T></>, () => setKd("owes"), true)}
-        <View style={{ flexDirection: "row", gap: 14, flex: 1 }}>
+        <View style={{ flexDirection: "row", gap: 14, flex: wide ? 1 : undefined }}>
           {numTile("Received and kept", sum(L, "net"), "SAR", <T size={12} muted>What clients paid, after VAT, service fee and loan cuts</T>, () => setKd("net"))}
           {numTile("Installed, last 7 days", wk, "m²", wkBefore > 0 ? <T size={13} color={wk >= wkBefore ? c.good : c.warn}>{Math.abs(Math.round((wk / wkBefore - 1) * 100))}% {wk >= wkBefore ? "more" : "less"} than the 7 days before</T> : null, go ? () => go("projects") : undefined)}
         </View>
