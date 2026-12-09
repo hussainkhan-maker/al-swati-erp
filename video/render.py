@@ -16,7 +16,7 @@
 # Needs: ffmpeg, numpy, scipy, pillow, playwright (chromium), and the fonts in video/fonts (the workflow downloads them).
 import io, json, os, subprocess, sys, hashlib, urllib.request
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -184,7 +184,7 @@ class Renderer:
             self.sc.goto('file://' + HERE + '/scene.html'); self.sc.evaluate('document.fonts.ready')
             self.sc.evaluate('p => setupScenes(p)', {'shots': self.shots, 'look': self.look})
         self.hits, self.words = info['hits'], info['words']
-        self.rng = np.random.default_rng(3); self.shake_cache = {}
+        self.rng = np.random.default_rng(3); self.shake_cache = {}; self.grain = None
         self.cache = {}
 
     def shot(self, j):
@@ -210,15 +210,34 @@ class Renderer:
         self.pg.evaluate(f'render({T:.5f})')
         ov = np.asarray(Image.open(io.BytesIO(self.pg.screenshot(omit_background=True, type='png'))).convert('RGBA')).astype(np.float32)
         a = ov[..., 3:4] / 255; out = out * (1 - a) + ov[..., :3] * a
-        if j > 0 and i < 6:   # the cut: a quick zoom punch and a light flash
+        if j > 0 and i < 6 and j % 2 == 0:   # the cut, one way: a quick zoom punch and a light flash
             k = i / 6; z = 1.08 - .08 * (1 - (1 - k) ** 3)
             out = np.asarray(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((W, H), Image.BILINEAR,
                   box=((W - W / z) / 2, (H - H / z) / 2, (W + W / z) / 2, (H + H / z) / 2))).astype(np.float32)
             if i < 3: out += (255 - out) * .35 * (1 - i / 3)
+        elif j > 0 and i < 6:   # the other way: a whip pan, the new shot slides in sideways with motion blur
+            k = (i + 1) / 6; off = (1 - k) ** 3 * 300 * (1 if (j // 2) % 2 else -1)
+            cols = np.arange(W); acc = np.zeros_like(out)
+            for m in range(5):
+                acc += out[:, np.clip(cols - int(off * (1 - m * .18)), 0, W - 1)]
+            out = acc / 5
         dx, dy = self.shake(T)
         if dx or dy: out = np.roll(out, (int(round(dy)), int(round(dx))), (0, 1))
+        out = self.finish(out, int(round(T * FPS)))
         if T > self.dur - .35: out *= max(0.0, (self.dur - T) / .35) * .6 + .4   # soft end, so the loop restarts cleanly
         return np.clip(out, 0, 255).astype(np.uint8)
+
+    def finish(self, out, n):
+        """The film look (owner, 9 Dec 2026, from a reel he liked): a soft glow around bright parts and a fine moving grain,
+        so the drawings feel filmed rather than flat."""
+        if self.grain is None:
+            g = np.random.default_rng(self.seed)
+            self.grain = [np.repeat(np.repeat(g.normal(0, 3.2, (H // 2, W // 2, 1)).astype(np.float32), 2, 0), 2, 1) for _ in range(6)]
+        small = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((W // 6, H // 6), Image.BILINEAR)
+        a = np.asarray(small).astype(np.float32)
+        bright = np.clip((a - 170) * 2.2, 0, 255).astype(np.uint8)
+        glow = np.asarray(Image.fromarray(bright).filter(ImageFilter.GaussianBlur(7)).resize((W, H), Image.BILINEAR)).astype(np.float32)
+        return out + glow * .22 + self.grain[n % 6]
 
     def at(self, T):
         j = max(k for k, s in enumerate(self.starts) if s <= T + 1e-6)

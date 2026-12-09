@@ -81,10 +81,13 @@ const K = {
   tex: s => `url(#tx-${K.stoneOf(s)})`,
 
   /* backdrops */
+  /* The backdrop. It also opens the "depth" group: everything drawn after it casts a soft shadow on the backdrop, so the
+     parts stand off it like real objects (owner, 9 Dec 2026: "thori si ziyada real"). drawScene closes the group. */
   sky(kind = "studio") {
-    if (kind === "dusk") return `<rect width="${W}" height="${H}" fill="url(#g-dusk)"/>`;
-    if (kind === "day") return `<rect width="${W}" height="${H}" fill="url(#g-day)"/>`;
-    return `<rect width="${W}" height="${H}" fill="url(#g-studio)"/>` + (BACK.grid ? `<rect width="${W}" height="${H}" fill="url(#p-grid)"/>` : "") + `<rect width="${W}" height="${H}" fill="url(#g-vig)"/>`;
+    const open = `<g filter="url(#f-depth)">`;
+    if (kind === "dusk") return `<rect width="${W}" height="${H}" fill="url(#g-dusk)"/>` + open;
+    if (kind === "day") return `<rect width="${W}" height="${H}" fill="url(#g-day)"/>` + open;
+    return `<rect width="${W}" height="${H}" fill="url(#g-studio)"/>` + (BACK.grid ? `<rect width="${W}" height="${H}" fill="url(#p-grid)"/>` : "") + `<rect width="${W}" height="${H}" fill="url(#g-vig)"/>` + open;
   },
   floor: (y = 1640, a = .5) => `<rect x="0" y="${y}" width="${W}" height="${H - y}" fill="url(#g-floor)" opacity="${a}"/>`,
   /** content drawn in millimetres: (cx, cy) on the canvas is the point (0, 0) of the drawing, u = pixels per millimetre */
@@ -252,6 +255,8 @@ function defs() {
     + lg("g-facadeshade", 1, 0, [[0, "#000", 0], [1, "#000", .14]]) + lg("g-glass", 0, 1, [[0, "#9fc6e6"], [1, "#39536e"]]) + lg("g-glassNight", 0, 1, [[0, "#ffd98a"], [1, "#e89a4a"]])
     + `<radialGradient id="g-vig" cx=".5" cy=".62" r=".75"><stop offset="0" stop-color="${BACK.glow}" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>
        <filter id="f-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+       <filter id="f-depth" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".5"/></filter>
+       <radialGradient id="g-key" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff3df" stop-opacity=".55"/><stop offset=".55" stop-color="#ffe2b8" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
        <filter id="f-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".45"/></filter>`;
   document.getElementById("defs").innerHTML = s;
 }
@@ -495,6 +500,7 @@ window.setupScenes = function (arg) {
   BACK = BACKS[(arg && arg.look) || "gold"] || BACKS.gold;
   document.body.style.background = BACK.studio[0];
   defs();
+  DURS = shots.map(s => s.dur);
   LIST = shots.map(s => {
     const b = s.bg || {}; if (b.kind !== "scene") return null;
     if (b.code) { const fn = new Function("K", "t", "dur", "W", "H", b.code); return (t) => fn(K, t, s.dur, W, H); }
@@ -504,6 +510,18 @@ window.setupScenes = function (arg) {
   LIST.forEach((fn, i) => { if (fn) { const out = fn(0); if (typeof out !== "string") throw new Error("scene " + i + " must return SVG text"); } });   // fail early, with the shot's number
   return LIST.map(Boolean);
 };
-window.drawScene = function (j, t) { document.getElementById("g").innerHTML = LIST[j](t); };
+/* The camera: every drawn shot is filmed like a small 3D set: a slow push-in and a gentle turn (2.5D), each shot turning
+   another way, with a soft key light that drifts across it. Ready scenes and own drawings get it alike. */
+let DURS = [];
+window.drawScene = function (j, t) {
+  const d = DURS[j] || 4, k = clamp(t / d), e = K.io(k), a = [[5, 2], [-5, -1.5], [4, -2], [-4, 1.6]][j % 4];
+  const ry = a[0] * (1 - 1.6 * e), rx = a[1] * (1 - 1.6 * e), sc = 1.045 + .045 * e;
+  const svg = document.getElementById("s");
+  svg.style.transformOrigin = "540px 1260px";
+  svg.style.transform = `perspective(2200px) rotateY(${ry.toFixed(3)}deg) rotateX(${rx.toFixed(3)}deg) scale(${sc.toFixed(4)})`;
+  const lx = 220 + 640 * k, ly = 980 + 120 * Math.sin(k * Math.PI);
+  const light = `<ellipse cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" rx="760" ry="620" fill="url(#g-key)" style="mix-blend-mode:soft-light"/>`;
+  document.getElementById("g").innerHTML = LIST[j](t) + "</g>" + light;
+};
 window.SCENE_NAMES = Object.keys(SCENES);
 </script></body></html>
