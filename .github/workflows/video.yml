@@ -4,6 +4,11 @@
 name: Video
 on:
   workflow_dispatch:
+    inputs:
+      preview:
+        description: "Also put the MP4 on the branch 'preview' for a few minutes, so it can be watched outside the app"
+        type: boolean
+        default: false
 permissions:
   contents: read
   id-token: write
@@ -37,3 +42,18 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with: { name: video, path: video/out.mp4, retention-days: 2, if-no-files-found: ignore }
+  # Only when started by hand with preview: the render job stays read-only; this small job copies its MP4 to the branch
+  # "preview" (Claude fetches it from there to show the owner a sample in the chat, then deletes the branch).
+  preview:
+    needs: render
+    if: ${{ inputs.preview }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: video, path: p }
+      - name: Push the MP4 to the branch "preview"
+        run: |
+          cd p && mv out.mp4 video.mp4 && git init -q -b preview && git add video.mp4
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Render preview"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview
