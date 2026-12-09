@@ -8,7 +8,7 @@ on:
         description: "Script in video/3d (without .py)"
         default: updown_demo
       frames:
-        description: "Frames of the clip (24 a second)"
+        description: "Frames of the clip (24 a second; 0 = only a quick small still)"
         default: "72"
 permissions: { contents: write }
 jobs:
@@ -27,11 +27,11 @@ jobs:
       - name: Encode
         run: |
           ffmpeg -y -loglevel error -i out/still.png -q:v 2 out/still.jpg
-          ffmpeg -y -loglevel error -framerate 24 -i out/f_%04d.png -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -preset veryfast -movflags +faststart out/clip.mp4
-          ls -la out/still.jpg out/clip.mp4
+          if ls out/f_*.png >/dev/null 2>&1; then ffmpeg -y -loglevel error -framerate 24 -i out/f_%04d.png -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -preset veryfast -movflags +faststart out/clip.mp4; fi
+          ls -la out/
       - name: Put them on the branch "preview3d"
         run: |
-          mkdir p && cp out/still.jpg out/clip.mp4 p/ && cd p && git init -q -b preview3d && git add .
+          mkdir p && cp out/still.jpg p/ && (cp out/clip.mp4 p/ 2>/dev/null || true) && cd p && git init -q -b preview3d && git add .
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "3D sample"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview3d
       - name: Take the branch away after 20 minutes

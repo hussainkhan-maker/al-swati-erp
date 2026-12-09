@@ -81,7 +81,7 @@ bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=8.5 * mm, depth=7 * mm, l
 # the upper stone comes down onto the tongue in the clip (frames 1-40), then rests
 for o in up_parts:
     o.location.z += 0.07; o.keyframe_insert('location', frame=1)
-    o.location.z -= 0.07; o.keyframe_insert('location', frame=40)
+    o.location.z -= 0.07; o.keyframe_insert('location', frame=max(2, int(FRAMES * .6)))
     for fc in o.animation_data.action.fcurves:
         for k in fc.keyframe_points: k.interpolation = 'SINE'; k.easing = 'EASE_OUT'
 
@@ -94,9 +94,10 @@ def light(name, kind, loc, energy, color, size):
     o = bpy.data.objects.new(name, d); sc.collection.objects.link(o); o.location = loc
     t = o.constraints.new('TRACK_TO'); t.target = aim; t.track_axis = 'TRACK_NEGATIVE_Z'; t.up_axis = 'UP_Y'
 aim = bpy.data.objects.new('aim', None); sc.collection.objects.link(aim); aim.location = (xk - 0.004, -0.03, -0.004)
-light('key', 'AREA', (0.55, 0.45, 0.55), 160, (1.0, 0.86, 0.70), 0.6)
-light('rim', 'AREA', (-0.10, 0.35, 0.60), 70, (0.70, 0.82, 1.0), 0.3)
-light('fill', 'AREA', (0.50, -0.30, -0.10), 25, (1.0, 0.95, 0.9), 0.8)
+# (energies for a model only centimetres big: the first try at 160 W burnt everything white)
+light('key', 'AREA', (0.45, 0.55, 0.50), 9, (1.0, 0.84, 0.66), 0.5)
+light('rim', 'AREA', (-0.15, 0.30, 0.55), 4, (0.70, 0.82, 1.0), 0.25)
+light('fill', 'AREA', (0.55, -0.20, 0.00), 1.2, (1.0, 0.95, 0.9), 0.8)
 
 # camera: 3/4 view of the cut joint, shallow depth of field, slow push and turn in the clip
 cd = bpy.data.cameras.new('cam'); cd.lens = 50; cd.dof.use_dof = True; cd.dof.focus_object = aim; cd.dof.aperture_fstop = 3.2
@@ -104,8 +105,8 @@ cam = bpy.data.objects.new('cam', cd); sc.collection.objects.link(cam); sc.camer
 t = cam.constraints.new('TRACK_TO'); t.target = aim; t.track_axis = 'TRACK_NEGATIVE_Z'; t.up_axis = 'UP_Y'
 def cam_at(a_deg, dist, h):
     a = math.radians(a_deg); return (aim.location.x + dist * math.cos(a), aim.location.y + dist * math.sin(a), aim.location.z + h)
-cam.location = cam_at(48, 0.50, 0.10); cam.keyframe_insert('location', frame=1)
-cam.location = cam_at(36, 0.40, 0.06); cam.keyframe_insert('location', frame=FRAMES)
+cam.location = cam_at(72, 0.62, 0.13); cam.keyframe_insert('location', frame=1)
+cam.location = cam_at(56, 0.52, 0.09); cam.keyframe_insert('location', frame=max(2, FRAMES))
 
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = True
 sc.render.resolution_x, sc.render.resolution_y = 1080, 1920
@@ -114,10 +115,13 @@ except Exception as e: print('colour look:', e)
 sc.frame_start, sc.frame_end = 1, FRAMES; sc.render.fps = 24
 
 # the still: the stone resting on the angle, the camera at the end of its move
-sc.frame_set(FRAMES); sc.cycles.samples = 160
+sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = 0.03
+sc.frame_set(max(2, FRAMES)); sc.cycles.samples = 96 if FRAMES else 32
+if not FRAMES: sc.render.resolution_x, sc.render.resolution_y = 540, 960   # a quick look only
 sc.render.filepath = os.path.join(out, 'still.png'); bpy.ops.render.render(write_still=True)
+if not FRAMES: print('done'); sys.exit(0)
 # the clip, at a lighter quality
-sc.cycles.samples = 28; sc.render.resolution_x, sc.render.resolution_y = 720, 1280
+sc.cycles.samples = 16; sc.render.resolution_x, sc.render.resolution_y = 540, 960
 sc.render.filepath = os.path.join(out, 'f_'); sc.render.image_settings.file_format = 'PNG'
 bpy.ops.render.render(animation=True)
 print('done')
