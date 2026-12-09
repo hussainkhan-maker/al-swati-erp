@@ -1,0 +1,118 @@
+{
+ "look": "alert",
+ "series": {
+  "ar": "غلطة شائعة",
+  "en": "Common mistake"
+ },
+ "shots": [
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp;\nconst hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };\nconst panel = (x, y, w, h, st) => `<rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"${K.tex(st || 'limestone')}\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"url(#g-stoneshade)\" opacity=\".5\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\"3\"/>`;\nconst bottle = (x, y, rot, s = 1) => `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-36\" y=\"-72\" width=\"72\" height=\"128\" rx=\"18\" fill=\"#d7dee2\"/><rect x=\"-36\" y=\"-34\" width=\"72\" height=\"46\" fill=\"#e2533e\"/><rect x=\"-36\" y=\"-72\" width=\"14\" height=\"128\" rx=\"7\" fill=\"#fff\" opacity=\".35\"/><rect x=\"-15\" y=\"-108\" width=\"30\" height=\"40\" rx=\"6\" fill=\"#d7dee2\"/><rect x=\"-18\" y=\"-128\" width=\"36\" height=\"24\" rx=\"6\" fill=\"#3e4a52\"/></g>`;\nconst mouth = (x, y, rot, s = 1) => { const a = rot * Math.PI / 180, r = 128 * s; return [x + r * Math.sin(a), y - r * Math.cos(a)]; };\nconst bucket = (x, y, s = 1) => `<g transform=\"translate(${x} ${y}) scale(${s})\"><path d=\"M-78 -64 Q0 -170 78 -64\" fill=\"none\" stroke=\"#5c6b78\" stroke-width=\"7\"/><path d=\"M-80 -64 L80 -64 L62 70 L-62 70 Z\" fill=\"#2f7fc4\"/><path d=\"M-80 -64 L80 -64 L76 -40 L-76 -40 Z\" fill=\"#1f5f99\"/><ellipse cx=\"0\" cy=\"-64\" rx=\"80\" ry=\"17\" fill=\"#a9dcff\"/><ellipse cx=\"-20\" cy=\"-66\" rx=\"30\" ry=\"5\" fill=\"#fff\" opacity=\".6\"/></g>`;\nconst brush = (x, y, rot = 0, s = 1) => { let b = \"\"; for (let i = 0; i < 13; i++) b += `<path d=\"M${-66 + i * 11} 20 V48\" stroke=\"#efe6cf\" stroke-width=\"7\" stroke-linecap=\"round\"/>`;\n  return `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"44\" rx=\"16\" fill=\"#b97a44\"/><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"12\" rx=\"6\" fill=\"#fff\" opacity=\".18\"/>${b}</g>`; };\nconst foam = (x, y, n, k, seed = 0) => { let s = \"\"; for (let i = 0; i < n; i++) { const a = hash(seed + i) * 6.28, d = 20 + 60 * hash(seed + i + 40); s += `<circle cx=\"${(x + Math.cos(a) * d).toFixed(1)}\" cy=\"${(y + Math.sin(a) * d * .6).toFixed(1)}\" r=\"${(5 + 9 * hash(seed + i + 80)).toFixed(1)}\" fill=\"#fff\" opacity=\"${(.7 * k).toFixed(2)}\"/>`; } return s; };\nconst drip = (x0, y0, len, i) => { if (len <= 2) return \"\"; let d = `M${x0} ${y0}`; const n = 10; for (let j = 1; j <= n; j++) { const y = y0 + len * j / n, x = x0 + 6 * Math.sin(j * 1.7 + i); d += ` L${x.toFixed(1)} ${y.toFixed(1)}`; }\n  return `<path d=\"${d}\" fill=\"none\" stroke=\"#5e4a2e\" stroke-opacity=\".32\" stroke-width=\"24\" stroke-linecap=\"round\"/><path d=\"${d}\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".28\" stroke-width=\"4\" stroke-linecap=\"round\"/>`; };\nconst fizz = (x0, y0, len, i, t, n = 9) => { let s = \"\"; for (let j = 0; j < n; j++) { const f = hash(i * 13 + j), y = y0 + len * f; if (len * f < 4) continue;\n  const ph = (t * 1.3 + hash(i * 7 + j * 3)) % 1, r = 5 + 15 * ph, x = x0 + 6 * Math.sin(f * 10 * 1.7 + i) + (hash(j + i * 5) - .5) * 30;\n  s += `<circle cx=\"${x.toFixed(1)}\" cy=\"${(y - ph * 18).toFixed(1)}\" r=\"${r.toFixed(1)}\" fill=\"#fff\" fill-opacity=\".25\" stroke=\"#fff\" stroke-width=\"3\" opacity=\"${(.95 * (1 - ph * ph)).toFixed(2)}\"/>`; } return s; };\nconst pits = (x, y, w, h, k, n, seed = 0) => { if (k <= 0) return \"\"; let s = \"\"; for (let i = 0; i < n; i++) { if (hash(seed + i + 900) > k) continue; const px = x + w * hash(seed + i), py = y + h * hash(seed + i + 300), r = 2 + 6 * hash(seed + i + 600);\n  s += `<circle cx=\"${px.toFixed(1)}\" cy=\"${py.toFixed(1)}\" r=\"${r.toFixed(1)}\" fill=\"#5b4a33\" opacity=\".55\"/><circle cx=\"${(px - r * .3).toFixed(1)}\" cy=\"${(py - r * .3).toFixed(1)}\" r=\"${(r * .45).toFixed(1)}\" fill=\"#f6ead2\" opacity=\".35\"/>`; } return s; };\nlet s = K.sky(\"studio\");\ns += `<path d=\"M540 940 V1630\" stroke=\"#fff\" stroke-opacity=\".25\" stroke-width=\"4\" stroke-dasharray=\"14 12\"/>`;\ns += panel(80, 1000, 420, 560) + panel(580, 1000, 420, 560);\nconst bx = lerp(-160, 210, out(P(t, 0, .5))), rot = lerp(20, 140, io(P(t, .3, .55)));\nconst [mx, my] = mouth(bx, 930, rot);\nif (t > .85) { const k = out(P(t, .85, .25)); s += `<path d=\"M${mx.toFixed(1)} ${my.toFixed(1)} Q${(mx + 30).toFixed(1)} ${(my + 40).toFixed(1)} ${(mx + 40).toFixed(1)} ${lerp(my, 1030, k).toFixed(1)}\" fill=\"none\" stroke=\"#f3eaa8\" stroke-opacity=\".8\" stroke-width=\"9\" stroke-linecap=\"round\"/>`; }\nfor (let i = 0; i < 4; i++) { const len = 420 * out(P(t, 1.05 + i * .12, 2.2)) * (.7 + .3 * hash(i)); s += drip(mx + 10 + i * 24, 1030, len, i) + fizz(mx + 10 + i * 24, 1030, len, i, t, 7); }\ns += pits(150, 1040, 280, 420, P(t, 1.6, 2.2), 70, 3);\ns += bottle(bx, 930, rot);\ns += bucket(660, 1520, .85);\nconst k2 = out(P(t, .25, .5)), wx = 820 + 70 * Math.sin(t * 5.5), wy = 1230 + 35 * Math.cos(t * 2.6);\ns += foam(wx, wy + 30, 14, k2, 7) + brush(lerp(1150, wx, k2), wy, -12 + 6 * Math.sin(t * 5.5), .95);\ns += K.cross(290, 1600, P(t, .9, .4), 40) + K.tick(790, 1600, P(t, 1.0, .4), 40);\nreturn s;"
+   },
+   "dur": 3.2,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/030a3e60-4cca-4854-854c-8468fbc20b32.mp3",
+    "len": 3.474
+   },
+   "text": {
+    "style": "hook",
+    "ar": [
+     "تغسل الحجر بالفلاش؟",
+     "وقّف!"
+    ],
+    "en": "Washing stone with acid? Stop!"
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp;\nconst hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };\nconst panel = (x, y, w, h, st) => `<rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"${K.tex(st || 'limestone')}\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"url(#g-stoneshade)\" opacity=\".5\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\"3\"/>`;\nconst bottle = (x, y, rot, s = 1) => `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-36\" y=\"-72\" width=\"72\" height=\"128\" rx=\"18\" fill=\"#d7dee2\"/><rect x=\"-36\" y=\"-34\" width=\"72\" height=\"46\" fill=\"#e2533e\"/><rect x=\"-36\" y=\"-72\" width=\"14\" height=\"128\" rx=\"7\" fill=\"#fff\" opacity=\".35\"/><rect x=\"-15\" y=\"-108\" width=\"30\" height=\"40\" rx=\"6\" fill=\"#d7dee2\"/><rect x=\"-18\" y=\"-128\" width=\"36\" height=\"24\" rx=\"6\" fill=\"#3e4a52\"/></g>`;\nconst mouth = (x, y, rot, s = 1) => { const a = rot * Math.PI / 180, r = 128 * s; return [x + r * Math.sin(a), y - r * Math.cos(a)]; };\nconst drip = (x0, y0, len, i) => { if (len <= 2) return \"\"; let d = `M${x0} ${y0}`; const n = 10; for (let j = 1; j <= n; j++) { const y = y0 + len * j / n, x = x0 + 6 * Math.sin(j * 1.7 + i); d += ` L${x.toFixed(1)} ${y.toFixed(1)}`; }\n  return `<path d=\"${d}\" fill=\"none\" stroke=\"#5e4a2e\" stroke-opacity=\".32\" stroke-width=\"24\" stroke-linecap=\"round\"/><path d=\"${d}\" fill=\"none\" stroke=\"#fff\" stroke-opacity=\".28\" stroke-width=\"4\" stroke-linecap=\"round\"/>`; };\nconst fizz = (x0, y0, len, i, t, n = 9) => { let s = \"\"; for (let j = 0; j < n; j++) { const f = hash(i * 13 + j), y = y0 + len * f; if (len * f < 4) continue;\n  const ph = (t * 1.3 + hash(i * 7 + j * 3)) % 1, r = 5 + 15 * ph, x = x0 + 6 * Math.sin(f * 10 * 1.7 + i) + (hash(j + i * 5) - .5) * 30;\n  s += `<circle cx=\"${x.toFixed(1)}\" cy=\"${(y - ph * 18).toFixed(1)}\" r=\"${r.toFixed(1)}\" fill=\"#fff\" fill-opacity=\".25\" stroke=\"#fff\" stroke-width=\"3\" opacity=\"${(.95 * (1 - ph * ph)).toFixed(2)}\"/>`; } return s; };\nconst pits = (x, y, w, h, k, n, seed = 0) => { if (k <= 0) return \"\"; let s = \"\"; for (let i = 0; i < n; i++) { if (hash(seed + i + 900) > k) continue; const px = x + w * hash(seed + i), py = y + h * hash(seed + i + 300), r = 2 + 6 * hash(seed + i + 600);\n  s += `<circle cx=\"${px.toFixed(1)}\" cy=\"${py.toFixed(1)}\" r=\"${r.toFixed(1)}\" fill=\"#5b4a33\" opacity=\".55\"/><circle cx=\"${(px - r * .3).toFixed(1)}\" cy=\"${(py - r * .3).toFixed(1)}\" r=\"${(r * .45).toFixed(1)}\" fill=\"#f6ead2\" opacity=\".35\"/>`; } return s; };\nlet s = K.sky(\"studio\");\nconst z = 1 + .05 * io(P(t, 0, dur));\ns += `<g transform=\"translate(540 1280) scale(${z.toFixed(3)}) translate(-540 -1280)\">`;\ns += panel(150, 960, 780, 650);\nconst [mx, my] = mouth(250, 900, 140);\ns += `<path d=\"M${mx.toFixed(1)} ${my.toFixed(1)} Q${(mx + 30).toFixed(1)} ${(my + 40).toFixed(1)} ${(mx + 40).toFixed(1)} 990\" fill=\"none\" stroke=\"#f3eaa8\" stroke-opacity=\".8\" stroke-width=\"10\" stroke-linecap=\"round\"/>`;\nfor (let i = 0; i < 6; i++) { const x0 = mx + 4 + i * 30, len = 560 * out(P(t, .2 + i * .14, 3.2)) * (.65 + .35 * hash(i + 2)); s += drip(x0, 990, len, i) + fizz(x0, 990, len, i, t, 15); }\ns += pits(mx - 20, 1000, 230, 560, P(t, 1.2, 4), 110, 11);\ns += bottle(250, 900, 140);\ns += `</g>`;\ns += K.lead(720, 1205, mx + 120, 1210, P(t, 2.1, .4)) + K.tag(820, 1205, \"تفاعل\", K.pop(t, 2.0), {ar: true});\nreturn s;"
+   },
+   "dur": 4.5,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/501529b3-fe15-4d79-b4ab-b3f9336fbd5e.mp3",
+    "len": 5.642
+   },
+   "text": {
+    "style": "step",
+    "n": 1,
+    "ar": "الحمض يأكل الحجر",
+    "en": "Acid eats limestone and marble"
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp;\nconst hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };\nconst panel = (x, y, w, h, st) => `<rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"${K.tex(st || 'limestone')}\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"url(#g-stoneshade)\" opacity=\".5\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\"3\"/>`;\nconst pits = (x, y, w, h, k, n, seed = 0) => { if (k <= 0) return \"\"; let s = \"\"; for (let i = 0; i < n; i++) { if (hash(seed + i + 900) > k) continue; const px = x + w * hash(seed + i), py = y + h * hash(seed + i + 300), r = 2 + 6 * hash(seed + i + 600);\n  s += `<circle cx=\"${px.toFixed(1)}\" cy=\"${py.toFixed(1)}\" r=\"${r.toFixed(1)}\" fill=\"#5b4a33\" opacity=\".55\"/><circle cx=\"${(px - r * .3).toFixed(1)}\" cy=\"${(py - r * .3).toFixed(1)}\" r=\"${(r * .45).toFixed(1)}\" fill=\"#f6ead2\" opacity=\".35\"/>`; } return s; };\nlet s = K.sky(\"studio\");\ns += panel(110, 930, 860, 680);\nconst k = io(P(t, .4, 2.6)), edge = lerp(970, 540, k);   // the damage spreads from the left up to the middle\ns += `<clipPath id=\"dmg\"><rect x=\"110\" y=\"930\" width=\"${(edge - 110).toFixed(1)}\" height=\"680\"/></clipPath><g clip-path=\"url(#dmg)\">`;\ns += `<rect x=\"110\" y=\"930\" width=\"860\" height=\"680\" fill=\"#9b9488\" opacity=\".38\"/>` + pits(110, 950, 860, 640, 1, 260, 21);\nconst dk = P(t, 3.2, 2.2); for (let i = 0; i < 90; i++) { if (hash(i + 500) > dk) continue; s += `<circle cx=\"${(110 + 860 * hash(i + 1500)).toFixed(1)}\" cy=\"${(950 + 640 * hash(i + 2500)).toFixed(1)}\" r=\"${(2 + 3 * hash(i + 3500)).toFixed(1)}\" fill=\"#8a7a62\" opacity=\".7\"/>`; }\ns += `</g>`;\ns += `<rect x=\"${Math.max(540, edge).toFixed(1)}\" y=\"930\" width=\"${(970 - Math.max(540, edge)).toFixed(1)}\" height=\"680\" fill=\"#fff\" opacity=\"${(.08 + .05 * Math.sin(t * 2)).toFixed(3)}\"/>`;\ns += `<path d=\"M${edge.toFixed(1)} 920 V1620\" stroke=\"#fff\" stroke-width=\"5\" opacity=\"${(.8 * (1 - P(t, 2.9, .4))).toFixed(2)}\"/>`;\ns += K.tag(325, 1560, \"بعد الحمض\", K.pop(t, 1.4), {ar: true, color: K.C.red}) + K.tag(755, 1560, \"قبل\", K.pop(t, 1.6), {ar: true, color: K.C.green});\nreturn s;"
+   },
+   "dur": 5.0,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/d81d55d9-a467-45fd-8279-49fb45205b18.mp3",
+    "len": 6.922
+   },
+   "text": {
+    "style": "stack",
+    "words": [
+     "خشن",
+     "مطفي",
+     "يمسك الغبار"
+    ],
+    "ar2": "والضرر ما يرجع بسهولة",
+    "en": "Rough, dull, holds dust, and it does not undo easily"
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp;\nconst hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };\nconst panel = (x, y, w, h, st) => `<rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"${K.tex(st || 'limestone')}\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"url(#g-stoneshade)\" opacity=\".5\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\"3\"/>`;\nconst bottle = (x, y, rot, s = 1) => `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-36\" y=\"-72\" width=\"72\" height=\"128\" rx=\"18\" fill=\"#d7dee2\"/><rect x=\"-36\" y=\"-34\" width=\"72\" height=\"46\" fill=\"#e2533e\"/><rect x=\"-36\" y=\"-72\" width=\"14\" height=\"128\" rx=\"7\" fill=\"#fff\" opacity=\".35\"/><rect x=\"-15\" y=\"-108\" width=\"30\" height=\"40\" rx=\"6\" fill=\"#d7dee2\"/><rect x=\"-18\" y=\"-128\" width=\"36\" height=\"24\" rx=\"6\" fill=\"#3e4a52\"/></g>`;\nconst bucket = (x, y, s = 1) => `<g transform=\"translate(${x} ${y}) scale(${s})\"><path d=\"M-78 -64 Q0 -170 78 -64\" fill=\"none\" stroke=\"#5c6b78\" stroke-width=\"7\"/><path d=\"M-80 -64 L80 -64 L62 70 L-62 70 Z\" fill=\"#2f7fc4\"/><path d=\"M-80 -64 L80 -64 L76 -40 L-76 -40 Z\" fill=\"#1f5f99\"/><ellipse cx=\"0\" cy=\"-64\" rx=\"80\" ry=\"17\" fill=\"#a9dcff\"/><ellipse cx=\"-20\" cy=\"-66\" rx=\"30\" ry=\"5\" fill=\"#fff\" opacity=\".6\"/></g>`;\nconst brush = (x, y, rot = 0, s = 1) => { let b = \"\"; for (let i = 0; i < 13; i++) b += `<path d=\"M${-66 + i * 11} 20 V48\" stroke=\"#efe6cf\" stroke-width=\"7\" stroke-linecap=\"round\"/>`;\n  return `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"44\" rx=\"16\" fill=\"#b97a44\"/><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"12\" rx=\"6\" fill=\"#fff\" opacity=\".18\"/>${b}</g>`; };\nconst foam = (x, y, n, k, seed = 0) => { let s = \"\"; for (let i = 0; i < n; i++) { const a = hash(seed + i) * 6.28, d = 20 + 60 * hash(seed + i + 40); s += `<circle cx=\"${(x + Math.cos(a) * d).toFixed(1)}\" cy=\"${(y + Math.sin(a) * d * .6).toFixed(1)}\" r=\"${(5 + 9 * hash(seed + i + 80)).toFixed(1)}\" fill=\"#fff\" opacity=\"${(.7 * k).toFixed(2)}\"/>`; } return s; };\nlet s = K.sky(\"studio\");\ns += panel(240, 960, 600, 600);\nconst gone = io(P(t, 1.2, .5));\nif (gone < 1) s += `<g opacity=\"${(1 - gone).toFixed(2)}\">` + bottle(lerp(400, -200, gone), 1180, 25, 1.2) + K.cross(lerp(560, -40, gone), 1180, P(t, .6, .35), 56) + `</g>`;\ns += bucket(lerp(1250, 880, out(P(t, 1.5, .5))), 1530, .85);\nconst k = out(P(t, 1.9, .5)), bx = 540 + 150 * Math.sin((t - 1.9) * 4), by = 1150 + 150 * io(P(t, 2.4, 3.5));\nif (t > 1.9) { for (let i = 0; i < 6; i++) { const ty = 1000 + i * 70; if (ty > by + 40) break; s += `<rect x=\"260\" y=\"${ty}\" width=\"560\" height=\"50\" fill=\"#bfe6ff\" opacity=\".12\"/>`; } }\ns += foam(bx, by + 34, 16, k, 31) + brush(lerp(1200, bx, k), by, -8 + 8 * Math.sin((t - 1.9) * 4), 1.05);\nconst rk = P(t, 5.6, 1.4); for (let i = 0; i < 9; i++) { if (rk <= 0) break; const x = 270 + i * 66, len = 520 * out(rk) * (.6 + .4 * hash(i + 70)); s += `<path d=\"M${x} 970 V${(970 + len).toFixed(1)}\" stroke=\"#d6efff\" stroke-opacity=\".4\" stroke-width=\"5\" stroke-linecap=\"round\"/>`; }\ns += K.tick(540, 1610, P(t, 6.6, .45), 44);\nreturn s;"
+   },
+   "dur": 5.0,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/81128b55-fb4d-457e-bcfe-19235c4cbfaf.mp3",
+    "len": 7.628
+   },
+   "text": {
+    "style": "swap",
+    "q": "تنظّفه بإيش؟",
+    "wrong": "فلاش",
+    "right": "منظف متعادل",
+    "ar2": "موية ← فرشة ناعمة ← شطف",
+    "en": "Water, a neutral stone cleaner, a soft brush, then rinse"
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp;\nconst hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };\nconst panel = (x, y, w, h, st) => `<rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"${K.tex(st || 'limestone')}\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"url(#g-stoneshade)\" opacity=\".5\"/><rect x=\"${x}\" y=\"${y}\" width=\"${w}\" height=\"${h}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\"3\"/>`;\nconst brush = (x, y, rot = 0, s = 1) => { let b = \"\"; for (let i = 0; i < 13; i++) b += `<path d=\"M${-66 + i * 11} 20 V48\" stroke=\"#efe6cf\" stroke-width=\"7\" stroke-linecap=\"round\"/>`;\n  return `<g transform=\"translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${s})\"><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"44\" rx=\"16\" fill=\"#b97a44\"/><rect x=\"-84\" y=\"-22\" width=\"168\" height=\"12\" rx=\"6\" fill=\"#fff\" opacity=\".18\"/>${b}</g>`; };\nconst foam = (x, y, n, k, seed = 0) => { let s = \"\"; for (let i = 0; i < n; i++) { const a = hash(seed + i) * 6.28, d = 20 + 60 * hash(seed + i + 40); s += `<circle cx=\"${(x + Math.cos(a) * d).toFixed(1)}\" cy=\"${(y + Math.sin(a) * d * .6).toFixed(1)}\" r=\"${(5 + 9 * hash(seed + i + 80)).toFixed(1)}\" fill=\"#fff\" opacity=\"${(.7 * k).toFixed(2)}\"/>`; } return s; };\nlet s = K.sky(\"studio\");\nconst z = 1 + .04 * io(P(t, 0, dur));\ns += `<g transform=\"translate(540 1270) scale(${z.toFixed(3)}) translate(-540 -1270)\">`;\nconst cols = 4, rows = 4, pw = 200, ph = 150, j = 8, x0 = 540 - (cols * (pw + j) - j) / 2, y0 = 930;\nfor (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) s += panel(x0 + c * (pw + j), y0 + r * (ph + j), pw, ph);\nconst sx = x0 + 3 * (pw + j) + 70, sy = y0 + 3 * (ph + j) + 40, sw = 110, sh = 90;   // the test spot, low in the right corner\nconst dk = out(P(t, .5, .6));\ns += `<rect x=\"${sx}\" y=\"${sy}\" width=\"${sw}\" height=\"${sh}\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".45\" stroke-width=\"11\" pathLength=\"400\" stroke-dasharray=\"400\" stroke-dashoffset=\"${(400 * (1 - dk)).toFixed(1)}\"/>`\n   + `<rect x=\"${sx}\" y=\"${sy}\" width=\"${sw}\" height=\"${sh}\" fill=\"none\" stroke=\"#fff\" stroke-width=\"6\" pathLength=\"400\" stroke-dasharray=\"400\" stroke-dashoffset=\"${(400 * (1 - dk)).toFixed(1)}\"/>`;\nconst ck = P(t, 1.1, 1.6);\nif (ck > 0 && ck < 1) { const bx = sx + sw / 2 + 22 * Math.sin(t * 9); s += foam(bx, sy + sh / 2, 8, 1, 51) + brush(bx, sy - 18, -10, .55); }\nif (ck >= 1) s += `<rect x=\"${sx}\" y=\"${sy}\" width=\"${sw}\" height=\"${sh}\" fill=\"#fff\" opacity=\".18\"/>`;\ns += `</g>`;\ns += K.lead(620, 1606, sx + 10, sy + sh - 4, P(t, 2.7, .4)) + K.tag(470, 1606, \"جزء ما يبان\", K.pop(t, 2.6), {ar: true});\ns += K.tick(sx + sw / 2, sy + sh / 2, P(t, 3.0, .45), 34);\nreturn s;"
+   },
+   "dur": 4.0,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/33db0d22-8788-4574-b1af-8d7a4d741545.mp3",
+    "len": 4.676
+   },
+   "text": {
+    "style": "big",
+    "ar": "جرّب أول",
+    "ar2": "على جزء صغير ما يبان",
+    "en": "Test first on a small hidden spot"
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "scene": "villa",
+    "stone": "limestone",
+    "frame": "dark"
+   },
+   "dur": 5.0,
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/61d34ec3-8e4c-46f0-a105-3c388b6bda4e.mp3",
+    "len": 5.642
+   },
+   "text": {
+    "style": "brand"
+   }
+  }
+ ]
+}
