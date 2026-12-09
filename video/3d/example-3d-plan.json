@@ -1,0 +1,117 @@
+{
+ "look": "brand",
+ "series": {
+  "ar": "كيف ينركّب؟",
+  "en": "How it's fixed"
+ },
+ "end": "summary",
+ "seed": 9122026,
+ "shots": [
+  {
+   "bg": {
+    "kind": "clip",
+    "url": "https://raw.githubusercontent.com/hussainkhan-maker/al-swati-erp/preview3d-48343221086/shot_1.mp4",
+    "move": "none"
+   },
+   "dur": 3.2,
+   "text": {
+    "style": "hook",
+    "ar": [
+     "وش ماسك الحجر؟",
+     "بدون أسمنت"
+    ],
+    "en": "What holds the stone up without cement?"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/c0ec6878-57ee-4a80-89ed-0b907ff01d0c.mp3",
+    "len": 4.284
+   }
+  },
+  {
+   "bg": {
+    "kind": "clip",
+    "url": "https://raw.githubusercontent.com/hussainkhan-maker/al-swati-erp/preview3d-48343221086/shot_2.mp4",
+    "move": "none"
+   },
+   "dur": 4.5,
+   "text": {
+    "style": "step",
+    "n": 1,
+    "ar": "طبقات الواجهة",
+    "en": "The layers behind the stone"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/157fc776-141d-408f-abfb-81467ab50f9a.mp3",
+    "len": 5.329
+   }
+  },
+  {
+   "bg": {
+    "kind": "clip",
+    "url": "https://raw.githubusercontent.com/hussainkhan-maker/al-swati-erp/preview3d-48343221086/shot_3.mp4",
+    "move": "none"
+   },
+   "dur": 4.5,
+   "text": {
+    "style": "step",
+    "n": 2,
+    "ar": "لسان فوق ولسان تحت",
+    "en": "One tongue up, one tongue down"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/ed3cb5c1-442a-446f-aeb7-aa27e578e700.mp3",
+    "len": 4.989
+   }
+  },
+  {
+   "bg": {
+    "kind": "clip",
+    "url": "https://raw.githubusercontent.com/hussainkhan-maker/al-swati-erp/preview3d-48343221086/shot_4.mp4",
+    "move": "none"
+   },
+   "dur": 4.5,
+   "text": {
+    "style": "step",
+    "n": 3,
+    "ar": "الحزّ يركب على اللسان",
+    "en": "The kerf sits on the tongue"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/edce5025-25f0-4a03-8e94-fbfa329a9e2f.mp3",
+    "len": 4.833
+   }
+  },
+  {
+   "bg": {
+    "kind": "clip",
+    "url": "https://raw.githubusercontent.com/hussainkhan-maker/al-swati-erp/preview3d-48343221086/shot_5.mp4",
+    "move": "none"
+   },
+   "dur": 4.5,
+   "text": {
+    "style": "step",
+    "n": 4,
+    "ar": "فراغ هواء ورا الحجر",
+    "en": "An air gap: cooler, and free to move"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/77299f6f-4495-40f7-bb89-8101399cb1c5.mp3",
+    "len": 5.799
+   }
+  },
+  {
+   "bg": {
+    "kind": "scene",
+    "code": "const P = K.P, out = K.out, io = K.io, cl = K.clamp, lerp = K.lerp, G = \"#D4AF37\";\nconst glass = (x, y, w, h, k, r = 30) => k <= 0 ? \"\" : `<g opacity=\"${cl(k * 1.6).toFixed(2)}\" transform=\"translate(${x.toFixed(1)} ${(y + 26 * (1 - out(cl(k)))).toFixed(1)})\"><rect width=\"${w}\" height=\"${h}\" rx=\"${r}\" fill=\"#ffffff\" fill-opacity=\".07\" stroke=\"#ffffff\" stroke-opacity=\".22\" stroke-width=\"2\"/><rect x=\"3\" y=\"3\" width=\"${w - 6}\" height=\"${(h * .42).toFixed(1)}\" rx=\"${r - 3}\" fill=\"#ffffff\" fill-opacity=\".06\"/></g>`;\nconst T = (x, y, s, o) => K.text(x, y, s, Object.assign({ w: 800 }, o));\nlet s = `<rect width=\"${W}\" height=\"${H}\" fill=\"#0B0F19\"/>` + K.sky(\"studio\");\nconst pop = (a) => K.pop(t, a, .4);\nconst icon = (n, x, y) => { const st = `fill=\"none\" stroke=\"${G}\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"`;\n  if (n === 0) return `<path d=\"M${x - 34} ${y - 30} V${y + 10} H${x + 34} M${x + 10} ${y - 4} V${y + 26}\" ${st}/>`;\n  if (n === 1) return `<rect x=\"${x - 34}\" y=\"${y - 28}\" width=\"68\" height=\"56\" rx=\"6\" ${st}/><path d=\"M${x - 50} ${y - 28} V${y + 28}\" stroke=\"${G}\" stroke-width=\"4\"/>`;\n  if (n === 2) return [-24, 0, 24].map(d => `<path d=\"M${x + d} ${y + 28} V${y - 22} M${x + d - 11} ${y - 10} L${x + d} ${y - 24} L${x + d + 11} ${y - 10}\" ${st}/>`).join(\"\");\n  return `<circle cx=\"${x}\" cy=\"${y}\" r=\"32\" ${st}/><path d=\"M${x - 22} ${y + 22} L${x + 22} ${y - 22}\" ${st}/>`; };\ns += glass(60, 300, 960, 150, pop(.05)) + (t > .05 ? T(990, 378, \"ملخص: تركيب Up-Down\", { ar: true, fs: 56, anchor: \"start\", a: cl(pop(.05)) }) + T(990, 420, \"Up-Down fixing in 4 points\", { fs: 28, w: 600, anchor: \"end\", color: G, a: cl(pop(.05)) }) : \"\");\nconst cells = [[\"زاوية ستانلس\", \"أو مجلفن\", \"Stainless or galvanised angle\"], [\"حجر 30 ملم\", \"طبيعي\", \"30 mm natural stone\"], [\"فراغ هواء\", \"ورا الحجر\", \"Air gap behind the stone\"], [\"بدون أسمنت\", \"تركيب ميكانيكي\", \"No mortar: fixed mechanically\"]];\ncells.forEach(([a, b, en], i) => { const x = i % 2 ? 60 : 550, y = i < 2 ? 475 : 815, k = pop(.3 + i * .2); if (k <= 0) return;\n  s += glass(x, y, 470, 320, k) + `<g opacity=\"${cl(k * 1.6).toFixed(2)}\">` + icon(i, x + 400, y + 80)\n     + T(x + 440, y + 190, a, { ar: true, fs: 50, anchor: \"start\" }) + T(x + 440, y + 246, b, { ar: true, fs: 38, w: 700, anchor: \"start\", color: \"#e8e1cf\" })\n     + T(x + 440, y + 290, en, { fs: 22, w: 600, anchor: \"end\", color: G }) + `</g>`; });\nconst kf = pop(1.2);\ns += glass(60, 1160, 960, 230, kf) + (kf > 0 ? `<g opacity=\"${cl(kf * 1.6).toFixed(2)}\"><image href=\"logo.png\" x=\"330\" y=\"1190\" width=\"420\" height=\"105\" preserveAspectRatio=\"xMidYMid meet\"/>`\n   + T(540, 1352, \"خبرة منذ 1994  |  واتساب 0511826313\", { ar: true, fs: 36, w: 700, color: \"#fff\" }) + `</g>` : \"\");\nconst ks = pop(1.5), pulse = 1 + .04 * Math.max(0, Math.sin((t - 2) * 5)) * (t > 2 ? 1 : 0);\nif (ks > 0) s += `<g transform=\"translate(540 1468) scale(${(ks * pulse).toFixed(3)})\"><rect x=\"-230\" y=\"-46\" width=\"460\" height=\"92\" rx=\"46\" fill=\"${G}\"/>`\n   + `<path d=\"M138 -22 V24 L156 10 L174 24 V-22 Z\" fill=\"#0B0F19\"/>` + `<text x=\"110\" y=\"14\" text-anchor=\"start\" font-family=\"Tajawal\" font-weight=\"900\" font-size=\"44\" fill=\"#0B0F19\" direction=\"rtl\">احفظ الفيديو</text></g>`;\nreturn s;"
+   },
+   "dur": 3.0,
+   "text": {
+    "style": "none"
+   },
+   "voice": {
+    "url": "https://assets.vidiq.com/voiceovers/e9990fe8-848d-4fd5-8558-51beae9dbf6d/5f6190f2-4777-4421-9453-0a319838c391.mp3",
+    "len": 3.396
+   }
+  }
+ ]
+}
