@@ -184,7 +184,7 @@ class Renderer:
             self.sc.goto('file://' + HERE + '/scene.html'); self.sc.evaluate('document.fonts.ready')
             self.sc.evaluate('p => setupScenes(p)', {'shots': self.shots, 'look': self.look})
         self.hits, self.words = info['hits'], info['words']
-        self.rng = np.random.default_rng(3); self.shake_cache = {}; self.grain = None
+        self.rng = np.random.default_rng(3); self.shake_cache = {}
         self.cache = {}
 
     def shot(self, j):
@@ -228,16 +228,14 @@ class Renderer:
         return np.clip(out, 0, 255).astype(np.uint8)
 
     def finish(self, out, n):
-        """The film look (owner, 9 Dec 2026, from a reel he liked): a soft glow around bright parts and a fine moving grain,
-        so the drawings feel filmed rather than flat."""
-        if self.grain is None:
-            g = np.random.default_rng(self.seed)
-            self.grain = [np.repeat(np.repeat(g.normal(0, 3.2, (H // 2, W // 2, 1)).astype(np.float32), 2, 0), 2, 1) for _ in range(6)]
+        """The film look (owner, 9 Dec 2026, from a reel he liked): a soft glow around the bright parts, so the drawings feel
+        filmed rather than flat. (No film grain: moving grain made a 13-second video 35 MB, too big to upload, and TikTok and
+        YouTube smear it away anyway.)"""
         small = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((W // 6, H // 6), Image.BILINEAR)
         a = np.asarray(small).astype(np.float32)
         bright = np.clip((a - 170) * 2.2, 0, 255).astype(np.uint8)
         glow = np.asarray(Image.fromarray(bright).filter(ImageFilter.GaussianBlur(7)).resize((W, H), Image.BILINEAR)).astype(np.float32)
-        return out + glow * .22 + self.grain[n % 6]
+        return out + glow * .22
 
     def at(self, T):
         j = max(k for k, s in enumerate(self.starts) if s <= T + 1e-6)
