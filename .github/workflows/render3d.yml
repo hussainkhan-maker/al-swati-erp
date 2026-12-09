@@ -31,8 +31,8 @@ jobs:
           ls -la out/
       - name: Put them on the branch "preview3d"
         run: |
-          mkdir p && cp out/still.jpg p/ && (cp out/clip.mp4 p/ 2>/dev/null || true) && cd p && git init -q -b preview3d && git add .
+          mkdir p && cp out/still.jpg p/ && (cp out/clip.mp4 p/ 2>/dev/null || true) && cd p && git init -q -b preview3d-${{ github.run_id }} && git add .
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "3D sample"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview3d
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview3d-${{ github.run_id }}
       - name: Take the branch away after 20 minutes
-        run: sleep 1200 && cd p && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete preview3d
+        run: sleep 1200 && cd p && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete preview3d-${{ github.run_id }}
