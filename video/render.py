@@ -8,7 +8,8 @@
 #   python3 render.py plan.json chk --at 1.0,5.2     only these moments, as chk_<t>.jpg (for checking)
 #   python3 render.py plan.json cover.jpg --thumb     the cover picture (thumbnail) for YouTube
 # Plan-wide fields (owner, 9 Dec 2026: the videos must not all look and sound alike):
-#   "look": gold | blueprint | alert | sand | fresh   colours of text, badges and drawing backdrop, and the music's mood
+#   "look": brand | gold | blueprint | alert | sand | fresh   colours of text, badges and drawing backdrop, and the music's mood
+#   "end": "summary"                                   the last shot is its own end card (a summary card): no brand card is added
 #   "series": {"ar": "...", "en": "..."}               a small label at the top of every shot (the series a viewer learns)
 #   "seed": <number>                                   varies the music's key, tempo and melody (default: from the plan)
 # Per shot "voice": {"url": "<mp3>", "lead": 0.3}     the narrator's line for that shot; the shot is made long enough for it,
@@ -55,7 +56,7 @@ def check(plan):
         else: v = None
         shots.append({'bg': bg, 'text': x, 'dur': round(dur, 3), 'voice': v})
     if len(shots) < 2: raise ValueError('a video needs at least 2 shots')
-    if shots[-1]['text']['style'] != 'brand':
+    if shots[-1]['text']['style'] != 'brand' and plan.get('end') != 'summary':   # "end": "summary" = the last shot is its own end card
         shots.append({'bg': dict(shots[-1]['bg'], move='out'), 'text': {'style': 'brand'}, 'dur': 5.0, 'voice': None})
     total = sum(s['dur'] for s in shots)
     lo, hi = (185, 240) if long else (12, 60)
@@ -169,7 +170,7 @@ class Renderer:
     def __init__(self, plan, need_audio=True):
         plan = fit_voice(plan, need_audio)
         self.shots = check(plan); self.starts, self.dur = layout(self.shots)
-        self.look = plan.get('look') if plan.get('look') in ('gold', 'blueprint', 'alert', 'sand', 'fresh') else 'gold'
+        self.look = plan.get('look') if plan.get('look') in ('brand', 'gold', 'blueprint', 'alert', 'sand', 'fresh') else 'gold'
         self.seed = music_seed(plan)
         series = plan.get('series') if isinstance(plan.get('series'), dict) else None
         self.p = sync_playwright().start()

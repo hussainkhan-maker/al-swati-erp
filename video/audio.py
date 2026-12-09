@@ -19,7 +19,8 @@ MOODS = {'gold':      dict(bpm=120, progs='ad', bass='eighths', drums='four', br
          'blueprint': dict(bpm=108, progs='ea', bass='offbeat', drums='half', bright=.12, pluck=True),
          'alert':     dict(bpm=126, progs='b', bass='drive', drums='four', bright=.35, pluck=False),
          'sand':      dict(bpm=94, progs='c', bass='quarters', drums='soft', bright=.18, pluck=True),
-         'fresh':     dict(bpm=112, progs='dc', bass='synco', drums='four', bright=.2, pluck=True)}
+         'fresh':     dict(bpm=112, progs='dc', bass='synco', drums='four', bright=.2, pluck=True),
+         'brand':     dict(bpm=88, progs='ea', bass='quarters', drums='soft', bright=.14, pluck=True)}   # a calm lo-fi tech beat
 
 
 def load_voice(path):

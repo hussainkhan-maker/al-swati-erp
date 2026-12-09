@@ -1,0 +1,56 @@
+# Real 3D shots of a video story (Blender, Cycles on the CPU). Each shot is split in two halves and every half renders on its
+# own runner at the same time (10 runners), then the shots are joined into MP4s and put on the branch "preview3d-<run>" for
+# a while, so the video workflow (and Claude) can take them. Started by hand only; posts nothing.
+name: 3D story
+on:
+  workflow_dispatch:
+    inputs:
+      script: { description: "Script in video/3d (without .py)", default: updown_story }
+      frames: { description: "Frames of shots 1..5, comma separated", default: "114,142,134,130,154" }
+      keep_minutes: { description: "How long the branch stays", default: "150" }
+permissions: { contents: read }
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { shot: [1, 2, 3, 4, 5], part: [0, 1] }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Blender 4.2 LTS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 > /dev/null
+          curl -fsSL -o b.tar.xz https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
+          mkdir -p /opt/blender && tar -xJf b.tar.xz -C /opt/blender --strip-components=1
+      - name: Render this half of the shot
+        run: |
+          F=$(echo "${{ inputs.frames }}" | cut -d, -f${{ matrix.shot }}); H=$(( (F + 1) / 2 ))
+          if [ "${{ matrix.part }}" = "0" ]; then A=1; B=$H; else A=$((H + 1)); B=$F; fi
+          /opt/blender/blender -b -P "video/3d/${{ inputs.script }}.py" -- out ${{ matrix.shot }} $F $A $B 2>&1 | grep -vE "^Fra:|Sample [0-9]" | tail -25
+          ls out | wc -l
+      - uses: actions/upload-artifact@v4
+        with: { name: "frames-${{ matrix.shot }}-${{ matrix.part }}", path: out, retention-days: 1 }
+  join:
+    needs: shot
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "frames-*", path: frames }
+      - name: Join the frames of each shot into an MP4
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p p
+          for s in 1 2 3 4 5; do
+            mkdir -p "all$s" && cp frames/frames-$s-0/*.png frames/frames-$s-1/*.png "all$s/"
+            ffmpeg -y -loglevel error -framerate 24 -pattern_type glob -i "all$s/f_*.png" -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 17 -preset veryfast -movflags +faststart "p/shot_$s.mp4"
+          done
+          ls -la p
+      - name: Put them on the branch "preview3d-<run>"
+        run: |
+          cd p && git init -q -b preview3d-${{ github.run_id }} && git add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "3D story shots"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview3d-${{ github.run_id }}
+      - name: Take the branch away later
+        run: sleep $(( ${{ inputs.keep_minutes }} * 60 )) && cd p && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete preview3d-${{ github.run_id }}

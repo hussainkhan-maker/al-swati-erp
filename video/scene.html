@@ -6,7 +6,7 @@
      text layer (text.html) goes on top, so the upper third of every scene stays calm.
      A scene shot's background in the plan:  {"kind":"scene","scene":"<name>", ...parameters}   one of SCENES below, or
                                             {"kind":"scene","code":"<JavaScript>"}             own drawing, see CODE below.
-     The plan's "look" (gold | blueprint | alert | sand | fresh) colours the studio backdrop (blueprint adds a fine grid).
+     The plan's "look" (brand | gold | blueprint | alert | sand | fresh) colours the studio backdrop (blueprint adds a fine grid).
      Everything is a function of the time t (seconds from the start of the shot): no timers, no random numbers at draw time.
 
      SCENES (parameters in brackets; stone = limestone | white | travertine | marble | granite | porcelain):
@@ -51,6 +51,7 @@ const BACKS = {
   alert:     { studio: ["#100707", "#210e0c", "#2c1310"], glow: "#c0392b" },
   sand:      { studio: ["#1f130b", "#3b2414", "#56341d"], glow: "#e0a46a" },
   fresh:     { studio: ["#051a19", "#0a2d2a", "#0e3c38"], glow: "#36c99b" },
+  brand:     { studio: ["#0B0F19", "#0e1322", "#121a2d"], glow: "#D4AF37", grid: true },   // charcoal, gold, blueprint grid (owner, 9 Dec 2026)
 };
 let BACK = BACKS.gold;
 /* ---------- the kit ---------- */
