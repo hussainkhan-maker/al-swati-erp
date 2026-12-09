@@ -147,6 +147,7 @@ def make(shots, hits, dur, out, voices=None, seed=None, look='gold'):
     add(boom(0.5), 0.05)
     for style, s0, ln, nw in shots:
         if s0 > 0: add(whoosh(0.45, True, 0.9), s0 - 0.3); add(boom(0.55), s0)
+        if ln > 4.2 and style != 'brand': add(whoosh(0.35, True, 0.5), s0 + ln * .5 - 0.25, pan=-.3)   # the mid-shot zoom step
         if style == 'hook':
             for i in range(nw): add(whoosh(0.3, True, 0.6), s0 + 0.3 + i * .26 - .02, pan=(-1) ** i * .3)
             for k in range(30): add(tick(), s0 + 0.7 + nw * .26 + k * .03, 0.35, pan=-.5 + k * .03)

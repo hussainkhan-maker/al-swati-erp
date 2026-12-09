@@ -516,7 +516,9 @@ window.setupScenes = function (arg) {
 let DURS = [];
 window.drawScene = function (j, t) {
   const d = DURS[j] || 4, k = clamp(t / d), e = K.io(k), a = [[5, 2], [-5, -1.5], [4, -2], [-4, 1.6]][j % 4];
-  const ry = a[0] * (1 - 1.6 * e), rx = a[1] * (1 - 1.6 * e), sc = 1.045 + .045 * e;
+  // a second beat in the middle of a long shot: a quick zoom step, so the picture changes every 2-3 seconds (owner, 9 Dec 2026)
+  const beat = d > 4 ? .035 * K.out(K.P(t, d * .5, .35)) : 0;
+  const ry = a[0] * (1 - 1.6 * e), rx = a[1] * (1 - 1.6 * e), sc = 1.035 + .03 * e + beat;   // at most 1.1: labels near the edge stay in
   const svg = document.getElementById("s");
   svg.style.transformOrigin = "540px 1260px";
   svg.style.transform = `perspective(2200px) rotateY(${ry.toFixed(3)}deg) rotateX(${rx.toFixed(3)}deg) scale(${sc.toFixed(4)})`;
