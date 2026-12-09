@@ -6,6 +6,7 @@
      text layer (text.html) goes on top, so the upper third of every scene stays calm.
      A scene shot's background in the plan:  {"kind":"scene","scene":"<name>", ...parameters}   one of SCENES below, or
                                             {"kind":"scene","code":"<JavaScript>"}             own drawing, see CODE below.
+     The plan's "look" (gold | blueprint | alert | sand | fresh) colours the studio backdrop (blueprint adds a fine grid).
      Everything is a function of the time t (seconds from the start of the shot): no timers, no random numbers at draw time.
 
      SCENES (parameters in brackets; stone = limestone | white | travertine | marble | granite | porcelain):
@@ -43,6 +44,15 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const f1 = x => (+x).toFixed(1), f2 = x => (+x).toFixed(2);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+/* The look of the video (plan.look) sets the studio backdrop behind the drawings; see LOOKS in text.html. */
+const BACKS = {
+  gold:      { studio: ["#0a0f1c", "#141d33", "#1b2743"], glow: "#3a5fa8" },
+  blueprint: { studio: ["#071a33", "#0c2d55", "#113d70"], glow: "#4fa3e6", grid: true },
+  alert:     { studio: ["#100707", "#210e0c", "#2c1310"], glow: "#c0392b" },
+  sand:      { studio: ["#1f130b", "#3b2414", "#56341d"], glow: "#e0a46a" },
+  fresh:     { studio: ["#051a19", "#0a2d2a", "#0e3c38"], glow: "#36c99b" },
+};
+let BACK = BACKS.gold;
 /* ---------- the kit ---------- */
 const K = {
   W, H, clamp, lerp,
@@ -74,7 +84,7 @@ const K = {
   sky(kind = "studio") {
     if (kind === "dusk") return `<rect width="${W}" height="${H}" fill="url(#g-dusk)"/>`;
     if (kind === "day") return `<rect width="${W}" height="${H}" fill="url(#g-day)"/>`;
-    return `<rect width="${W}" height="${H}" fill="url(#g-studio)"/><rect width="${W}" height="${H}" fill="url(#g-vig)"/>`;
+    return `<rect width="${W}" height="${H}" fill="url(#g-studio)"/>` + (BACK.grid ? `<rect width="${W}" height="${H}" fill="url(#p-grid)"/>` : "") + `<rect width="${W}" height="${H}" fill="url(#g-vig)"/>`;
   },
   floor: (y = 1640, a = .5) => `<rect x="0" y="${y}" width="${W}" height="${H - y}" fill="url(#g-floor)" opacity="${a}"/>`,
   /** content drawn in millimetres: (cx, cy) on the canvas is the point (0, 0) of the drawing, u = pixels per millimetre */
@@ -234,12 +244,13 @@ function defs() {
     const img = texture(k), tile = (id, n) => `<pattern id="${id}" width="${n}" height="${n}" patternUnits="userSpaceOnUse"><image href="${img}" width="${n}" height="${n}" preserveAspectRatio="none"/></pattern>`;
     s += tile("tx-" + k, mmTile) + tile("txm-" + k, 72); }   // tx- for drawings in pixels, txm- for drawings in millimetres
   const lg = (id, x2, y2, stops) => `<linearGradient id="${id}" x1="0" y1="0" x2="${x2}" y2="${y2}">${stops.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a != null ? ` stop-opacity="${a}"` : ""}/>`).join("")}</linearGradient>`;
-  s += lg("g-studio", 0, 1, [[0, "#0a0f1c"], [.55, "#141d33"], [1, "#1b2743"]]) + lg("g-dusk", 0, 1, [[0, "#0b1226"], [.42, "#27335a"], [.7, "#b9785a"], [.86, "#e9b77c"], [1, "#2a2a33"]])
+  s += lg("g-studio", 0, 1, [[0, BACK.studio[0]], [.55, BACK.studio[1]], [1, BACK.studio[2]]])
+    + `<pattern id="p-grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M60 0H0V60" fill="none" stroke="#bfe3ff" stroke-opacity=".09" stroke-width="2"/><path d="M30 0V60M0 30H60" fill="none" stroke="#bfe3ff" stroke-opacity=".04" stroke-width="1"/></pattern>` + lg("g-dusk", 0, 1, [[0, "#0b1226"], [.42, "#27335a"], [.7, "#b9785a"], [.86, "#e9b77c"], [1, "#2a2a33"]])
     + lg("g-day", 0, 1, [[0, "#1f4f86"], [.6, "#8cc0e8"], [.86, "#dfeefa"], [1, "#c9c2b4"]]) + lg("g-floor", 0, 1, [[0, "#000", .0], [1, "#000", .6]])
     + lg("g-steel", 1, 1, [[0, "#f1f4f7"], [.45, "#b9c2cc"], [1, "#7e8994"]]) + lg("g-steelV", 0, 1, [[0, "#e9edf1"], [.5, "#aab4be"], [1, "#6f7a85"]]) + lg("g-bolt", 0, 1, [[0, "#dfe4e9"], [.5, "#a7b0ba"], [1, "#69737e"]])
     + lg("g-wallshade", 1, 0, [[0, "#000", .45], [.7, "#000", .08], [1, "#000", 0]]) + lg("g-stoneshade", 1, 0, [[0, "#000", .22], [.5, "#000", 0], [1, "#fff", .1]])
     + lg("g-facadeshade", 1, 0, [[0, "#000", 0], [1, "#000", .14]]) + lg("g-glass", 0, 1, [[0, "#9fc6e6"], [1, "#39536e"]]) + lg("g-glassNight", 0, 1, [[0, "#ffd98a"], [1, "#e89a4a"]])
-    + `<radialGradient id="g-vig" cx=".5" cy=".62" r=".75"><stop offset="0" stop-color="#3a5fa8" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>
+    + `<radialGradient id="g-vig" cx=".5" cy=".62" r=".75"><stop offset="0" stop-color="${BACK.glow}" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient>
        <filter id="f-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
        <filter id="f-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".45"/></filter>`;
   document.getElementById("defs").innerHTML = s;
@@ -479,7 +490,10 @@ const SCENES = {
 
 /* ---------- what render.py calls ---------- */
 let LIST = [];
-window.setupScenes = function (shots) {
+window.setupScenes = function (arg) {
+  const shots = Array.isArray(arg) ? arg : arg.shots;
+  BACK = BACKS[(arg && arg.look) || "gold"] || BACKS.gold;
+  document.body.style.background = BACK.studio[0];
   defs();
   LIST = shots.map(s => {
     const b = s.bg || {}; if (b.kind !== "scene") return null;

@@ -33,3 +33,7 @@ jobs:
           curl -fsSL -o logo.png https://al-swaticontracting.com/images/logo/horizontal/dark.png
       - name: Render the next video and upload it for review
         run: python video/worker.py
+      - name: Keep the MP4 for two days (for checking a render without the app)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: video, path: video/out.mp4, retention-days: 2, if-no-files-found: ignore }

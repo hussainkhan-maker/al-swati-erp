@@ -7,6 +7,12 @@
 #   python3 render.py plan.json out.mp4              the whole video
 #   python3 render.py plan.json chk --at 1.0,5.2     only these moments, as chk_<t>.jpg (for checking)
 #   python3 render.py plan.json cover.jpg --thumb     the cover picture (thumbnail) for YouTube
+# Plan-wide fields (owner, 9 Dec 2026: the videos must not all look and sound alike):
+#   "look": gold | blueprint | alert | sand | fresh   colours of text, badges and drawing backdrop, and the music's mood
+#   "series": {"ar": "...", "en": "..."}               a small label at the top of every shot (the series a viewer learns)
+#   "seed": <number>                                   varies the music's key, tempo and melody (default: from the plan)
+# Per shot "voice": {"url": "<mp3>", "lead": 0.3}     the narrator's line for that shot; the shot is made long enough for it,
+#   it starts "lead" seconds into the shot, and the music steps back while it speaks.
 # Needs: ffmpeg, numpy, scipy, pillow, playwright (chromium), and the fonts in video/fonts (the workflow downloads them).
 import io, json, os, subprocess, sys, hashlib, urllib.request
 import numpy as np
@@ -37,10 +43,20 @@ def check(plan):
             bg['kind'] = bg.get('kind') or ('clip' if bg['url'].split('?')[0].lower().endswith(('.mp4', '.mov', '.webm')) else 'image')
             bg['move'] = bg.get('move') if bg.get('move') in MOVES else ('none' if bg['kind'] == 'clip' else 'in')
         x['style'] = st
-        shots.append({'bg': bg, 'text': x, 'dur': round(max(MIN.get(st, 2.5), min(12.0 if long else 8.0, float(s.get('dur') or 4))), 3)})
+        v = dict(s.get('voice') or {})
+        cap = 12.0 if long else (9.0 if v.get('url') else 8.0)
+        dur = max(MIN.get(st, 2.5), min(cap, float(s.get('dur') or 4)))
+        if v.get('url'):
+            v['lead'] = float(v.get('lead', .15 if not shots else .3))
+            if v.get('len'):   # measured by fit_voice() (or given by the plan): the line must be heard to its end before the cut
+                need = v['lead'] + float(v['len']) + .3
+                if need > cap + 1e-6: raise ValueError(f"the voice line of shot {len(shots) + 1} lasts {float(v['len']):.1f} s; a shot holds at most {cap - v['lead'] - .3:.1f} s of speech: shorten the line")
+                dur = max(dur, need)
+        else: v = None
+        shots.append({'bg': bg, 'text': x, 'dur': round(dur, 3), 'voice': v})
     if len(shots) < 2: raise ValueError('a video needs at least 2 shots')
     if shots[-1]['text']['style'] != 'brand':
-        shots.append({'bg': dict(shots[-1]['bg'], move='out'), 'text': {'style': 'brand'}, 'dur': 5.0})
+        shots.append({'bg': dict(shots[-1]['bg'], move='out'), 'text': {'style': 'brand'}, 'dur': 5.0, 'voice': None})
     total = sum(s['dur'] for s in shots)
     lo, hi = (185, 240) if long else (12, 60)
     if not lo <= total <= hi: raise ValueError(f'the video would be {total:.1f} s long ({lo} to {hi} s)')
@@ -58,6 +74,34 @@ def fetch(url):
         with urllib.request.urlopen(req, timeout=120) as r, open(path + '.part', 'wb') as f: f.write(r.read())
         os.replace(path + '.part', path)
     return path
+
+
+def seconds(path):
+    out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], capture_output=True, text=True, check=True).stdout
+    return float(out.strip())
+
+
+def fit_voice(plan, need_audio=True):
+    """Downloads each shot's voice line and notes its length, so check() makes the shot long enough for it.
+    For check frames (need_audio False) a line that cannot be downloaded here keeps the length the plan gives ("len"):
+    the shots then have the same timing as in the final video."""
+    plan = json.loads(json.dumps(plan))
+    for s in plan.get('shots', []):
+        v = s.get('voice')
+        if isinstance(v, dict) and v.get('url'):
+            try:
+                v['path'] = fetch(v['url']); v['len'] = round(seconds(v['path']), 3)
+            except Exception:
+                if need_audio or not v.get('len'): raise
+                v['path'] = None
+        elif v: s['voice'] = None
+    return plan
+
+
+def music_seed(plan):
+    if isinstance(plan.get('seed'), (int, float)): return int(plan['seed'])
+    words = json.dumps([s.get('text') for s in plan.get('shots', [])], ensure_ascii=False, sort_keys=True)
+    return int(hashlib.sha1(words.encode()).hexdigest()[:8], 16)
 
 
 def clip_frames(path, start, n):
@@ -122,19 +166,23 @@ def layout(shots):
 
 
 class Renderer:
-    def __init__(self, plan):
+    def __init__(self, plan, need_audio=True):
+        plan = fit_voice(plan, need_audio)
         self.shots = check(plan); self.starts, self.dur = layout(self.shots)
+        self.look = plan.get('look') if plan.get('look') in ('gold', 'blueprint', 'alert', 'sand', 'fresh') else 'gold'
+        self.seed = music_seed(plan)
+        series = plan.get('series') if isinstance(plan.get('series'), dict) else None
         self.p = sync_playwright().start()
         self.b = self.p.chromium.launch(args=['--allow-file-access-from-files'])
         self.pg = self.b.new_page(viewport={'width': W, 'height': H})
         self.pg.goto('file://' + HERE + '/text.html')
-        info = self.pg.evaluate('p => setup(p)', {'shots': self.shots})
+        info = self.pg.evaluate('p => setup(p)', {'shots': self.shots, 'look': self.look, 'series': series})
         self.sc = None
         if any(s['bg']['kind'] == 'scene' for s in self.shots):   # the drawn scenes: their own page, with no way out to the network
             self.sc = self.b.new_page(viewport={'width': W, 'height': H})
             self.sc.route('**/*', lambda r: r.continue_() if r.request.url.startswith(('file://' + HERE + '/', 'data:')) else r.abort())
             self.sc.goto('file://' + HERE + '/scene.html'); self.sc.evaluate('document.fonts.ready')
-            self.sc.evaluate('p => setupScenes(p)', self.shots)
+            self.sc.evaluate('p => setupScenes(p)', {'shots': self.shots, 'look': self.look})
         self.hits, self.words = info['hits'], info['words']
         self.rng = np.random.default_rng(3); self.shake_cache = {}
         self.cache = {}
@@ -191,7 +239,9 @@ class Renderer:
         with open(f'{work}/list.txt', 'w') as f: f.writelines(f"file '{os.path.abspath(p)}'\n" for p in parts)
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', f'{work}/list.txt', '-c', 'copy', f'{work}/video.mp4'], check=True)
         sys.path.insert(0, HERE); import audio
-        audio.make([(s['text']['style'], t0, s['dur'], nw) for s, t0, nw in zip(self.shots, self.starts, self.words)], self.hits, self.dur, f'{work}/sound.wav')
+        voices = [(s['voice']['path'], t0 + s['voice']['lead']) for s, t0 in zip(self.shots, self.starts) if s.get('voice') and s['voice'].get('path')]
+        audio.make([(s['text']['style'], t0, s['dur'], nw) for s, t0, nw in zip(self.shots, self.starts, self.words)], self.hits, self.dur, f'{work}/sound.wav',
+                   voices=voices, seed=self.seed, look=self.look)
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', f'{work}/video.mp4', '-i', f'{work}/sound.wav', '-map', '0:v', '-map', '1:a',
                         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out + '.tmp.mp4'], check=True)
         os.replace(out + '.tmp.mp4', out)
@@ -213,7 +263,7 @@ def thumb_plan(plan):
     n = (plan.get('thumb') or {}).get('shot')   # the plan may name the shot itself: "thumb": {"shot": <index in shots>}
     if isinstance(n, int) and 0 <= n < len(shots) and shots[n]['text']['style'] != 'brand': pick = shots[n]
     one = {'bg': pick['bg'], 'text': hook['text'], 'dur': max(pick['dur'], hook['dur'])}
-    return {'shots': [one, {'bg': pick['bg'], 'text': {'style': 'brand'}, 'dur': 12}]}, one['dur'] - 0.6
+    return {'shots': [one, {'bg': pick['bg'], 'text': {'style': 'brand'}, 'dur': 12}], 'look': plan.get('look'), 'series': plan.get('series')}, one['dur'] - 0.6
 
 
 def thumb(plan, out):
@@ -239,7 +289,7 @@ def thumb(plan, out):
 if __name__ == '__main__':
     if '--thumb' in sys.argv:   # python3 render.py plan.json cover.jpg --thumb
         print(json.dumps(thumb(json.load(open(sys.argv[1])), sys.argv[2]))); sys.exit(0)
-    plan = json.load(open(sys.argv[1])); r = Renderer(plan)
+    plan = json.load(open(sys.argv[1])); r = Renderer(plan, need_audio='--at' not in sys.argv)
     try:
         if '--at' in sys.argv:
             for T in map(float, sys.argv[sys.argv.index('--at') + 1].split(',')):

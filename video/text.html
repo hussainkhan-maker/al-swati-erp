@@ -9,34 +9,34 @@
 @font-face{font-family:Tajawal;font-weight:800;src:url(fonts/Tajawal-ExtraBold.ttf)}
 @font-face{font-family:Tajawal;font-weight:900;src:url(fonts/Tajawal-Black.ttf)}
 @font-face{font-family:Mont;font-weight:100 900;src:url(fonts/Montserrat.ttf)}
-:root{--gold:#e9c27d;--red:#e2533e}
+:root{--gold:#e9c27d;--red:#e2533e;--t1:#ffffff;--t2:#fff1df;--t3:#f0cfa6;--sh:9,11,18;--b1:#f7dc9e;--b2:#c9a74a;--b3:#8e7230;--bi:#2a2110;--band:#d63a2a}
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:1080px;height:1920px;overflow:hidden;background:transparent}
 #stage{position:absolute;inset:0;overflow:hidden}
 .shot{position:absolute;inset:0;display:none}
 .shade{position:absolute;left:0;right:0;pointer-events:none}
-.shade.top{top:0;height:1050px;background:linear-gradient(to bottom,rgba(9,11,18,.82) 0%,rgba(9,11,18,.62) 38%,rgba(9,11,18,0) 100%)}
-.shade.bot{bottom:0;height:1100px;background:linear-gradient(to top,rgba(9,11,18,.88) 0%,rgba(9,11,18,.62) 45%,rgba(9,11,18,0) 100%)}
-.dim{position:absolute;inset:0;background:rgba(9,11,18,.3)}
+.shade.top{top:0;height:1050px;background:linear-gradient(to bottom,rgba(var(--sh),.82) 0%,rgba(var(--sh),.62) 38%,rgba(var(--sh),0) 100%)}
+.shade.bot{bottom:0;height:1100px;background:linear-gradient(to top,rgba(var(--sh),.88) 0%,rgba(var(--sh),.62) 45%,rgba(var(--sh),0) 100%)}
+.dim{position:absolute;inset:0;background:rgba(var(--sh),.3)}
 .ar{font-family:Tajawal;direction:rtl;white-space:nowrap;line-height:1.05}
 .en{font-family:Mont;font-weight:600;direction:ltr;white-space:nowrap;color:rgba(255,255,255,.9);letter-spacing:.01em}
 .in{display:inline-block}
 /* the padding keeps the Arabic dots inside the painted area of the gradient text */
 .w{display:inline-block;margin:-.32em 12px;padding:.32em 6px;transform-origin:50% 60%}
-.cream .w{color:transparent;background:linear-gradient(100deg,transparent 42%,rgba(255,255,255,.95) 50%,transparent 58%),linear-gradient(180deg,#ffffff 0%,#fff1df 50%,#f0cfa6 100%);
+.cream .w{color:transparent;background:linear-gradient(100deg,transparent 42%,rgba(255,255,255,.95) 50%,transparent 58%),linear-gradient(180deg,var(--t1) 0%,var(--t2) 50%,var(--t3) 100%);
   background-size:320% 100%,100% 100%;background-position:100% 0,0 0;-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 8px 22px rgba(0,0,0,.55))}
 .white{color:#fff;text-shadow:0 6px 20px rgba(0,0,0,.6)}
 .line{position:absolute;left:0;right:0;text-align:center}
 .step{position:absolute;right:80px;top:250px;width:920px;height:300px}
-.badge{position:absolute;right:0;top:0;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#f7dc9e,#c9a74a 60%,#8e7230);
+.badge{position:absolute;right:0;top:0;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--b1),var(--b2) 60%,var(--b3));
   box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 -6px 12px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center}
-.badge b{font-family:Tajawal;font-weight:900;font-size:104px;color:#2a2110;line-height:1;margin-top:10px}
+.badge b{font-family:Tajawal;font-weight:900;font-size:104px;color:var(--bi);line-height:1;margin-top:10px}
 .title{position:absolute;right:178px;top:6px;height:150px;display:flex;align-items:center;overflow:hidden;max-width:742px}
 .title .ar{font-size:64px;font-weight:900;color:#fff;text-shadow:0 6px 22px rgba(0,0,0,.55)}
-.bar{position:absolute;right:170px;top:16px;width:8px;height:130px;background:var(--gold);border-radius:4px;box-shadow:0 0 18px rgba(233,194,125,.7)}
+.bar{position:absolute;right:170px;top:16px;width:8px;height:130px;background:var(--gold);border-radius:4px;box-shadow:0 0 18px var(--gold)}
 .sub{position:absolute;right:178px;top:168px;font-size:38px}
 .caret::after{content:"";display:inline-block;width:3px;height:.9em;background:var(--gold);margin-left:4px;vertical-align:-.1em}
-.rail{position:absolute;left:150px;right:150px;height:8px;border-radius:4px;background:linear-gradient(90deg,transparent,var(--gold) 12%,var(--gold) 88%,transparent);box-shadow:0 0 22px rgba(233,194,125,.8)}
+.rail{position:absolute;left:150px;right:150px;height:8px;border-radius:4px;background:linear-gradient(90deg,transparent,var(--gold) 12%,var(--gold) 88%,transparent);box-shadow:0 0 22px var(--gold)}
 .spark{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff3cf;box-shadow:0 0 10px #ffd98a}
 .strike{position:absolute;height:14px;border-radius:7px;background:var(--red);box-shadow:0 0 18px rgba(226,83,62,.7);transform-origin:100% 50%}
 .check{display:inline-block;color:#7fe0a0;font-family:Mont;font-weight:800}
@@ -45,7 +45,15 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:transparent}
 .shine{position:absolute;left:250px;top:1150px;width:580px;height:138px;-webkit-mask:url(logo.png) 0 0/580px auto no-repeat;background:linear-gradient(100deg,transparent 40%,rgba(255,222,170,1) 50%,transparent 60%);background-size:300% 100%}
 .info{position:absolute;left:0;right:0;text-align:center}
 .info i{display:inline-block;width:22px;height:22px;border-radius:50%;background:#25d366;margin-left:14px;vertical-align:4px}
-.pill{display:inline-block;padding:10px 26px;border:2px solid rgba(233,194,125,.8);border-radius:999px;color:var(--gold);font-family:Tajawal;font-weight:700;font-size:40px;direction:rtl;background:rgba(9,11,18,.35)}
+.pill{display:inline-block;padding:10px 26px;border:2px solid var(--gold);border-radius:999px;color:var(--gold);font-family:Tajawal;font-weight:700;font-size:40px;direction:rtl;background:rgba(var(--sh),.35)}
+
+/* the series label: the same small label on every shot of a series, so a viewer knows at once which kind of video this is */
+.series{position:absolute;left:0;right:0;top:150px;text-align:center;pointer-events:none}
+.series span{display:inline-block;padding:12px 34px 8px;border-radius:999px;background:var(--gold);color:var(--bi);font-family:Tajawal;font-weight:900;font-size:46px;direction:rtl;
+  box-shadow:0 8px 26px rgba(0,0,0,.45);white-space:nowrap}
+.series span em{font-style:normal;font-family:Mont;font-weight:700;font-size:28px;opacity:.75;margin-right:14px;direction:ltr;display:inline-block}
+/* look "alert": a red band is painted behind the big words */
+.band .in{background:linear-gradient(var(--band),var(--band)) no-repeat 100% 50%/0% 82%;border-radius:16px;padding:0 10px}
 </style></head>
 <body><div id="stage"></div>
 <script>
@@ -62,7 +70,21 @@ const words = (s, cls = "w") => String(s || "").trim().split(/\s+/).filter(Boole
 const el = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstElementChild; };
 // The brand end card is the same in every video.
 const BRAND = { name: "السواتي", tag: "للمقاولات", line: "تركيب حجر ميكانيكي بالرياض", pill: "خبرة منذ 1994", phone: "واتساب 0511826313", site: "al-swaticontracting.com" };
-let SHOTS = [], T_NOW = 0;
+let SHOTS = [], T_NOW = 0, SERIES = null, LOOK = "gold";
+// Looks: every video series has its own colours, so videos on different subjects never look alike (owner, 9 Dec 2026).
+// Keys: accent, text gradient (3), shade (r,g,b), badge gradient (3) and its ink, band (look "alert": behind the big words).
+const LOOKS = {
+  gold:      { gold: "#e9c27d", t: ["#ffffff", "#fff1df", "#f0cfa6"], sh: "9,11,18",  b: ["#f7dc9e", "#c9a74a", "#8e7230"], bi: "#2a2110" },
+  blueprint: { gold: "#7cc8ff", t: ["#ffffff", "#eef8ff", "#b5e0ff"], sh: "5,20,40",  b: ["#c4e8ff", "#4fa3e6", "#1d5a96"], bi: "#06182c" },
+  alert:     { gold: "#ff6a52", t: ["#ffffff", "#ffffff", "#ffe2da"], sh: "18,6,5",   b: ["#ff9b88", "#e2533e", "#93261a"], bi: "#ffffff", band: "#d63a2a" },
+  sand:      { gold: "#f2b47c", t: ["#fffaf2", "#f9e6cb", "#eec79a"], sh: "28,15,8",  b: ["#f8d9b0", "#d9955a", "#8f552a"], bi: "#2a1608" },
+  fresh:     { gold: "#7fe3b4", t: ["#ffffff", "#ecfff7", "#bdf2da"], sh: "3,22,20",  b: ["#c2f5dd", "#4cc79a", "#1f7a5c"], bi: "#05241b" },
+};
+function applyLook(name) {
+  LOOK = LOOKS[name] ? name : "gold"; const L = LOOKS[LOOK], r = document.documentElement.style;
+  r.setProperty("--gold", L.gold); r.setProperty("--t1", L.t[0]); r.setProperty("--t2", L.t[1]); r.setProperty("--t3", L.t[2]); r.setProperty("--sh", L.sh);
+  r.setProperty("--b1", L.b[0]); r.setProperty("--b2", L.b[1]); r.setProperty("--b3", L.b[2]); r.setProperty("--bi", L.bi); r.setProperty("--band", L.band || "transparent");
+}
 window.hits = [];   // moments where text lands: a small camera shake (render.py) and a hit in the sound (audio.py)
 
 /** Shrinks a line's font until its content fits the width. */
@@ -83,7 +105,7 @@ const BUILD = {
   hook(d, x) {
     const lines = (Array.isArray(x.ar) ? x.ar : [x.ar]).slice(0, 2), sizes = lines.length > 1 ? [118, 150] : [150];
     let top = 340; d.L = [];
-    lines.forEach((l, i) => { const ln = lineDiv("ar cream", `top:${top}px;font-size:${sizes[i]}px;font-weight:900`, words(l)); d.appendChild(ln); d.L.push(ln); top += sizes[i] * 1.25; });
+    lines.forEach((l, i) => { const ln = lineDiv("ar cream" + (LOOK === "alert" ? " band" : ""), `top:${top}px;font-size:${sizes[i]}px;font-weight:900`, words(l)); d.appendChild(ln); d.L.push(ln); top += sizes[i] * 1.25; });
     d.EN = lineDiv("en", `top:${top + 20}px;font-size:40px`, esc(x.en || "")); d.appendChild(d.EN);   // typed in by render()
   },
   step(d, x) {
@@ -110,7 +132,7 @@ const BUILD = {
     d.EN = lineDiv("en", "top:855px;font-size:34px", esc(x.en || "")); d.appendChild(d.EN);
   },
   big(d, x) {
-    d.B = lineDiv("ar cream", "top:400px;font-size:200px;font-weight:900", `<span class="w">${esc(x.ar)}</span>`); d.appendChild(d.B);
+    d.B = lineDiv("ar cream" + (LOOK === "alert" ? " band" : ""), "top:400px;font-size:200px;font-weight:900", `<span class="w">${esc(x.ar)}</span>`); d.appendChild(d.B);
     d.C = lineDiv("ar white", "top:680px;font-size:64px;font-weight:800", withArrows(x.ar2 || "")); d.appendChild(d.C);
     d.EN = lineDiv("en", "top:775px;font-size:36px", esc(x.en || "")); d.appendChild(d.EN);
   },
@@ -134,6 +156,11 @@ const HITS = {
 window.setup = async function (plan) {
   await window.ready;
   const stage = document.getElementById("stage"); stage.innerHTML = ""; SHOTS = []; window.hits = [];
+  applyLook(plan.look);
+  SERIES = null;
+  if (plan.series && plan.series.ar) {   // {ar, en}: the series label at the top of every shot but the end card
+    SERIES = el(`<div class="series"><span>${esc(plan.series.ar)}${plan.series.en ? `<em>${esc(plan.series.en)}</em>` : ""}</span></div>`);
+  }
   let t = 0;
   plan.shots.forEach((s, i) => {
     const x = s.text || { style: "none" }, d = el(`<div class="shot"><div class="shade ${x.style === "brand" ? "bot" : "top"}"></div></div>`);
@@ -150,6 +177,7 @@ window.setup = async function (plan) {
     (HITS[x.style] ? HITS[x.style](d) : []).forEach(h => window.hits.push(+(t + h).toFixed(3)));
     t += s.dur;
   });
+  if (SERIES) { stage.appendChild(SERIES); const sp = SERIES.querySelector("span"); for (let i = 0; i < 10 && sp.getBoundingClientRect().width > 900; i++) sp.style.fontSize = (parseFloat(getComputedStyle(sp).fontSize) - 3) + "px"; }
   return { dur: t, hits: window.hits, words: SHOTS.map(S => S.d.querySelectorAll(".w").length) };
 };
 
@@ -176,6 +204,7 @@ const bob = (root, t) => root.querySelectorAll(".arrow").forEach(a => { const up
 
 const ANIM = {
   hook(d, t, len, out, s0) {
+    d.L.forEach((l, i) => { if (l.classList.contains("band")) l.querySelector(".in").style.backgroundSize = `${(100 * eo(P(t, .12 + i * .18, .35))).toFixed(1)}% 82%`; });
     [...d.querySelectorAll(".w")].forEach((w, i) => { punch(w, t, .3 + i * .26); sheen(w, s0 + 1.9 + i * .05); });
     const n = d.querySelectorAll(".w").length; type(d.EN.querySelector(".in"), t, .4 + n * .26 + .3, .9);
     d.style.opacity = 1 - out;
@@ -215,6 +244,7 @@ const ANIM = {
     fadeUp(d.C, t, 1.7, out); fadeUp(d.EN, t, 1.95, out); bob(d, t);
   },
   big(d, t, len, out, s0) {
+    if (d.B.classList.contains("band")) d.B.querySelector(".in").style.backgroundSize = `${(100 * eo(P(t, .1, .3))).toFixed(1)}% 82%`;
     const w = d.B.querySelector(".w"); punch(w, t, .25, .45); sheen(w, s0 + .9); d.B.style.opacity = 1 - out;
     fadeUp(d.C, t, .9, out, .5, 40); fadeUp(d.EN, t, 1.15, out); bob(d, t);
   },
@@ -233,6 +263,10 @@ window.render = function (T) {
   for (const S of SHOTS) { const on = T >= S.a && T < S.b; S.d.style.display = on ? "block" : "none"; if (on) cur = S; }
   if (!cur && SHOTS.length && T >= SHOTS[SHOTS.length - 1].a) { cur = SHOTS[SHOTS.length - 1]; cur.d.style.display = "block"; }
   if (!cur) return;
+  if (SERIES) {   // drops in at the start, stays, and steps aside for the end card
+    const k = eo(P(T, .05, .4)), off = cur.x.style === "brand" ? eio(P(T - cur.a, 0, .3)) : 0;
+    SERIES.style.opacity = (k * (1 - off)).toFixed(3); SERIES.style.transform = `translateY(${(lerp(-60, 0, k) - 40 * off).toFixed(1)}px)`;
+  }
   const t = T - cur.a, len = cur.b - cur.a, out = cur.x.style === "brand" ? 0 : eio(P(t, len - .3, .3));
   (ANIM[cur.x.style] || (() => {}))(cur.d, t, len, out, cur.a);
 };
