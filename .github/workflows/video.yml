@@ -57,3 +57,7 @@ jobs:
           cd p && mv out.mp4 video.mp4 && git init -q -b preview && git add video.mp4
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Render preview"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview
+      - name: Take the branch away again after 15 minutes
+        run: |
+          sleep 900
+          cd p && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete preview

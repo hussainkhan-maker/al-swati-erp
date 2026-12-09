@@ -183,7 +183,7 @@ def make(shots, hits, dur, out, voices=None, seed=None, look='gold'):
         talk = np.convolve(talk.astype(float), np.ones(12) / 12, 'same')   # smooth 120 ms
         duck = np.ones(N); duck[:nb * blk] = 1 - 0.6 * np.repeat(talk, blk)
         mix = mix * 0.45 * duck[:, None] + V
-        mix = np.tanh(mix * 1.05) / np.tanh(1.05); mix *= 0.95 / max(1e-6, np.max(np.abs(mix)))
+        mix = np.tanh(mix * 1.05) / np.tanh(1.05); mix *= 0.9 / max(1e-6, np.max(np.abs(mix)))   # 1 dB of room for the AAC encoder
     f = int(0.6 * SR); mix[-f:] *= np.linspace(1, 0.15, f)[:, None]
     with wave.open(out, 'wb') as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((mix * 32767).astype('<i2').tobytes())
