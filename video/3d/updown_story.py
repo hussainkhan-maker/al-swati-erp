@@ -127,10 +127,12 @@ E = max(2, int(F * 0.55))   # most moves end a little after the middle of the sh
 if SHOT in (1, 2):   # the facade: lights for a model about 2 m wide
     parts = facade(None)
     k = (1 * 4 + 2) * 2 + 1   # the angle of the middle stone of the third row, its right one
-    TRACK.update({'angle': (parts['angles'][k * 4 + 2], (0, 0, 0)), 'nut': (parts['anchors'][k * 3 + 2], (0, 0, 0)),
+    # (the angle is tracked from its own nut, whose position on screen was checked: the tongue sits 47 mm out and 34 mm up)
+    TOFF = (xk - D['th'] - 5.5 * mm, 0, 0.034)
+    TRACK.update({'angle': (parts['anchors'][k * 3 + 2], TOFF, 'w'), 'nut': (parts['anchors'][k * 3 + 2], (0, 0, 0)),
                   'stone': (parts['stones'][6], (0.015, 0, 0.1)), 'wall': (None, (0.0, 0.62, 0.62))})
     k2 = (2 * 4 + 2) * 2 + 1   # the right-hand column (seen from the side in the exploded view)
-    TRACK.update({'angle_r': (parts['angles'][k2 * 4 + 1], (0, 0, 0)), 'nut_r': (parts['anchors'][k2 * 3 + 2], (0, 0, 0)),
+    TRACK.update({'angle_r': (parts['anchors'][k2 * 3 + 2], TOFF, 'w'), 'nut_r': (parts['anchors'][k2 * 3 + 2], (0, 0, 0)),
                   'stone_r': (parts['stones'][10], (0.015, 0.2, 0.1))})
     # all the stones share one material; its Value node holds the scan height (stone above it is see-through)
     m = parts['stones'][0].data.materials[0]
@@ -217,12 +219,15 @@ if TRACK_ONLY:
     from mathutils import Vector
     from bpy_extras.object_utils import world_to_camera_view
     if 'kerf' in TRACK:   # the upper stone's origin is its centre: the kerf bottom sits 0.15 m below it, in the middle of the cut face
-        up = TRACK['kerf'][0]; TRACK['kerf'] = (up, (xk - up.location.x, -up.location.y, -up.location.z))
+        up = TRACK['kerf'][0]; TRACK['kerf'] = (up, (xk - up.location.x, -up.location.y, -up.location.z), 'w')
     pts = {n: [] for n in TRACK}
     for f in range(1, F + 1):
         sc.frame_set(f)
-        for n, (o, p) in TRACK.items():
-            w = (o.matrix_world @ Vector(p)) if o else Vector(p)
+        for n, spec in TRACK.items():
+            o, p = spec[0], spec[1]
+            if o is None: w = Vector(p)
+            elif len(spec) > 2: w = o.matrix_world.translation + Vector(p)   # an offset in world axes from the object's origin
+            else: w = o.matrix_world @ Vector(p)
             v = world_to_camera_view(sc, cam, w)
             pts[n].append([round(v.x * 1080, 1), round((1 - v.y) * 1920, 1)])
     json.dump({'fps': 24, 'frames': F, 'points': pts}, open(os.path.join(out, f'track_{SHOT}.json'), 'w'))
