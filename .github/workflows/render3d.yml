@@ -1,0 +1,38 @@
+# A real 3D sample (Blender, Cycles on the CPU): renders video/3d/<script>.py into a still and a short clip and puts them on the
+# branch "preview3d" for 20 minutes, so Claude can show them to the owner in the chat. Started by hand only; posts nothing.
+name: 3D sample
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: "Script in video/3d (without .py)"
+        default: updown_demo
+      frames:
+        description: "Frames of the clip (24 a second)"
+        default: "72"
+permissions: { contents: write }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Blender 4.2 LTS and ffmpeg
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 > /dev/null
+          curl -fsSL -o b.tar.xz https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
+          mkdir -p /opt/blender && tar -xJf b.tar.xz -C /opt/blender --strip-components=1 && /opt/blender/blender --version | head -1
+      - name: Render
+        run: /opt/blender/blender -b -P "video/3d/${{ inputs.script }}.py" -- out "${{ inputs.frames }}" 2>&1 | grep -vE "^Fra:|Sample [0-9]" | tail -40
+      - name: Encode
+        run: |
+          ffmpeg -y -loglevel error -i out/still.png -q:v 2 out/still.jpg
+          ffmpeg -y -loglevel error -framerate 24 -i out/f_%04d.png -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 18 -preset veryfast -movflags +faststart out/clip.mp4
+          ls -la out/still.jpg out/clip.mp4
+      - name: Put them on the branch "preview3d"
+        run: |
+          mkdir p && cp out/still.jpg out/clip.mp4 p/ && cd p && git init -q -b preview3d && git add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "3D sample"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview3d
+      - name: Take the branch away after 20 minutes
+        run: sleep 1200 && cd p && git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" --delete preview3d
