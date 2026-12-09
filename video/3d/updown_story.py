@@ -192,6 +192,9 @@ for o in bpy.data.objects:   # cameras and parts ease in and out, except the ris
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = True
 sc.cycles.samples = 14; sc.cycles.use_adaptive_sampling = True; sc.cycles.adaptive_threshold = 0.05
 sc.cycles.max_bounces = 6; sc.cycles.transparent_max_bounces = 16
+if SHOT in (1, 2):   # the facade shots are big and (shot 1) see-through: lighter settings, no depth of field (first try: over 90 min)
+    sc.cycles.samples = 8; sc.cycles.adaptive_threshold = 0.08; sc.cycles.max_bounces = 4; sc.cycles.transparent_max_bounces = 6
+    cd.dof.use_dof = False
 sc.render.resolution_x, sc.render.resolution_y = 540, 960
 try: sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'
 except Exception as e: print('colour look:', e)

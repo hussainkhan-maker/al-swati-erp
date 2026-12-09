@@ -1,21 +1,25 @@
-# Real 3D shots of a video story (Blender, Cycles on the CPU). Each shot is split in two halves and every half renders on its
-# own runner at the same time (10 runners), then the shots are joined into MP4s and put on the branch "preview3d-<run>" for
-# a while, so the video workflow (and Claude) can take them. Started by hand only; posts nothing.
+# Real 3D shots of a video story (Blender, Cycles on the CPU). Each chosen shot is split into parts and every part renders on
+# its own runner at the same time; then each shot is joined into an MP4 and put on the branch "preview3d-<run>" for a while,
+# so the video workflow (and Claude) can take them. Shots not rendered in this run can be taken from an earlier run
+# (reuse_run). Started by hand only; posts nothing.
 name: 3D story
 on:
   workflow_dispatch:
     inputs:
       script: { description: "Script in video/3d (without .py)", default: updown_story }
       frames: { description: "Frames of shots 1..5, comma separated", default: "114,142,134,130,154" }
+      shots: { description: "Shots to render now (JSON list)", default: "[1,2,3,4,5]" }
+      parts: { description: "Parts per shot (JSON list 0..n-1); the number of parts is its length", default: "[0,1]" }
+      reuse_run: { description: "Earlier run whose frames are used for shots not rendered now (empty = none)", default: "" }
       keep_minutes: { description: "How long the branch stays", default: "150" }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   shot:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix: { shot: [1, 2, 3, 4, 5], part: [0, 1] }
+      matrix: { shot: "${{ fromJSON(inputs.shots) }}", part: "${{ fromJSON(inputs.parts) }}" }
     steps:
       - uses: actions/checkout@v5
       - name: Blender 4.2 LTS
@@ -24,27 +28,35 @@ jobs:
           curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o b.tar.xz https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz \
             || curl -fsSL --retry 4 --retry-delay 20 -o b.tar.xz https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
           mkdir -p /opt/blender && tar -xJf b.tar.xz -C /opt/blender --strip-components=1
-      - name: Render this half of the shot
+      - name: Render this part of the shot
         run: |
-          F=$(echo "${{ inputs.frames }}" | cut -d, -f${{ matrix.shot }}); H=$(( (F + 1) / 2 ))
-          if [ "${{ matrix.part }}" = "0" ]; then A=1; B=$H; else A=$((H + 1)); B=$F; fi
+          F=$(echo "${{ inputs.frames }}" | cut -d, -f${{ matrix.shot }}); N=$(echo '${{ inputs.parts }}' | tr -cd ',' | wc -c); N=$((N + 1)); P=${{ matrix.part }}
+          A=$(( P * F / N + 1 )); B=$(( (P + 1) * F / N ))
+          echo "shot ${{ matrix.shot }}: frames $A..$B of $F"
           /opt/blender/blender -b -P "video/3d/${{ inputs.script }}.py" -- out ${{ matrix.shot }} $F $A $B 2>&1 | grep -vE "^Fra:|Sample [0-9]" | tail -25
           ls out | wc -l
       - uses: actions/upload-artifact@v4
         with: { name: "frames-${{ matrix.shot }}-${{ matrix.part }}", path: out, retention-days: 1 }
   join:
     needs: shot
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    permissions: { contents: write }
+    permissions: { contents: write, actions: read }
     steps:
       - uses: actions/download-artifact@v4
-        with: { pattern: "frames-*", path: frames }
-      - name: Join the frames of each shot into an MP4
+        with: { pattern: "frames-*", path: new }
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.reuse_run != '' }}
+        with: { pattern: "frames-*", path: old, run-id: "${{ inputs.reuse_run }}", github-token: "${{ github.token }}" }
+      - name: Join the frames of each shot into an MP4 (this run first, then the earlier one)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           mkdir -p p
           for s in 1 2 3 4 5; do
-            mkdir -p "all$s" && cp frames/frames-$s-0/*.png frames/frames-$s-1/*.png "all$s/"
+            src=""; ls -d new/frames-$s-* >/dev/null 2>&1 && src=new; [ -z "$src" ] && ls -d old/frames-$s-* >/dev/null 2>&1 && src=old
+            [ -z "$src" ] && { echo "shot $s: no frames"; continue; }
+            mkdir -p "all$s" && cp $src/frames-$s-*/*.png "all$s/"
+            echo "shot $s: $(ls all$s | wc -l) frames from $src"
             ffmpeg -y -loglevel error -framerate 24 -pattern_type glob -i "all$s/f_*.png" -vf "scale=1080:1920:flags=lanczos,format=yuv420p" -c:v libx264 -crf 17 -preset veryfast -movflags +faststart "p/shot_$s.mp4"
           done
           ls -la p
