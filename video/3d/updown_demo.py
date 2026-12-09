@@ -93,20 +93,20 @@ def light(name, kind, loc, energy, color, size):
     if kind == 'AREA': d.size = size
     o = bpy.data.objects.new(name, d); sc.collection.objects.link(o); o.location = loc
     t = o.constraints.new('TRACK_TO'); t.target = aim; t.track_axis = 'TRACK_NEGATIVE_Z'; t.up_axis = 'UP_Y'
-aim = bpy.data.objects.new('aim', None); sc.collection.objects.link(aim); aim.location = (xk - 0.004, -0.03, -0.004)
+aim = bpy.data.objects.new('aim', None); sc.collection.objects.link(aim); aim.location = (xk - 0.006, -0.004, -0.002)
 # (energies for a model only centimetres big: the first try at 160 W burnt everything white)
 light('key', 'AREA', (0.45, 0.55, 0.50), 9, (1.0, 0.84, 0.66), 0.5)
 light('rim', 'AREA', (-0.15, 0.30, 0.55), 4, (0.70, 0.82, 1.0), 0.25)
 light('fill', 'AREA', (0.55, -0.20, 0.00), 1.2, (1.0, 0.95, 0.9), 0.8)
 
 # camera: 3/4 view of the cut joint, shallow depth of field, slow push and turn in the clip
-cd = bpy.data.cameras.new('cam'); cd.lens = 50; cd.dof.use_dof = True; cd.dof.focus_object = aim; cd.dof.aperture_fstop = 3.2
+cd = bpy.data.cameras.new('cam'); cd.lens = 50; cd.dof.use_dof = True; cd.dof.focus_object = aim; cd.dof.aperture_fstop = 5.6
 cam = bpy.data.objects.new('cam', cd); sc.collection.objects.link(cam); sc.camera = cam
 t = cam.constraints.new('TRACK_TO'); t.target = aim; t.track_axis = 'TRACK_NEGATIVE_Z'; t.up_axis = 'UP_Y'
 def cam_at(a_deg, dist, h):
     a = math.radians(a_deg); return (aim.location.x + dist * math.cos(a), aim.location.y + dist * math.sin(a), aim.location.z + h)
-cam.location = cam_at(72, 0.62, 0.13); cam.keyframe_insert('location', frame=1)
-cam.location = cam_at(56, 0.52, 0.09); cam.keyframe_insert('location', frame=max(2, FRAMES))
+cam.location = cam_at(80, 0.36, 0.07); cam.keyframe_insert('location', frame=1)
+cam.location = cam_at(66, 0.25, 0.03); cam.keyframe_insert('location', frame=max(2, FRAMES))
 
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.use_denoising = True
 sc.render.resolution_x, sc.render.resolution_y = 1080, 1920
