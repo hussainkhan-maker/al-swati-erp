@@ -9,6 +9,8 @@ import bpy, math, sys, os
 
 argv = sys.argv[sys.argv.index('--') + 1:]
 out, SHOT, F, FA, FB = argv[0], int(argv[1]), int(argv[2]), int(argv[3]), int(argv[4])
+TRACK_ONLY = len(argv) > 5 and argv[5] == 'track'   # no render: write where the key parts are on screen, frame by frame
+TRACK = {}   # name -> (object or None, point in that object's space / in the world)
 os.makedirs(out, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -124,6 +126,9 @@ def smooth_all():
 E = max(2, int(F * 0.55))   # most moves end a little after the middle of the shot; then the camera keeps drifting
 if SHOT in (1, 2):   # the facade: lights for a model about 2 m wide
     parts = facade(None)
+    k = (1 * 4 + 2) * 2 + 1   # the angle of the middle stone of the third row, its right one
+    TRACK.update({'angle': (parts['angles'][k * 4 + 2], (0, 0, 0)), 'nut': (parts['anchors'][k * 3 + 2], (0, 0, 0)),
+                  'stone': (parts['stones'][6], (0.015, 0, 0.1)), 'wall': (None, (0.0, 0.62, 0.62))})
     # all the stones share one material; its Value node holds the scan height (stone above it is see-through)
     m = parts['stones'][0].data.materials[0]
     nt = m.node_tree; val = nt.nodes.new('ShaderNodeValue')
@@ -141,6 +146,7 @@ if SHOT in (1, 2):   # the facade: lights for a model about 2 m wide
     if SHOT == 1:
         # the gold scan line runs down the facade (frames 1 .. E); above it the stone is see-through
         line = box('scan line', 0.075, 0.08, -1.0, 1.0, -0.003, 0.003, GOLDM)
+        TRACK.update({'scan_l': (line, (0, -0.9, 0)), 'scan_r': (line, (0, 0.9, 0))})
         val.outputs[0].default_value = 1.0; val.outputs[0].keyframe_insert('default_value', frame=1); line.location.z = 1.0; key(line, 'location', 1)
         val.outputs[0].default_value = -0.85; val.outputs[0].keyframe_insert('default_value', frame=E); line.location.z = -0.85; key(line, 'location', E)
         line.scale = (1, 1, 1); key(line, 'scale', E); line.scale = (1, 1, 0.01); key(line, 'scale', min(F, E + 8))
@@ -158,6 +164,10 @@ if SHOT in (1, 2):   # the facade: lights for a model about 2 m wide
         cam.location = cam_at(44, 2.6, 0.9); key(cam, 'location', F)
 else:   # the joint close-ups: lights for a model a few centimetres big
     parts = joint(upper=SHOT != 3)
+    TRACK.update({'tongue_up': (None, (xk, 0, D['tongue'])), 'tongue_down': (None, (xk, 0, -D['th'] - D['tongue'])),
+                  'nut': (parts['anchors'][2], (0, 0, 0)), 'wall_face': (None, (0, 0, 0.07)), 'stone_back': (None, (xs0, 0, 0.07)),
+                  'stone_front': (None, (xs1, 0, 0.07))})
+    if parts['upper']: TRACK['kerf'] = (parts['upper'][0], (0, 0, 0))   # filled in below: the upper stone's kerf bottom
     aim.location = (xk - 0.006, -0.004, -0.002)
     light('key', (0.45, 0.55, 0.50), 9, (1.0, 0.84, 0.66), 0.5)
     light('rim', (-0.15, 0.30, 0.55), 4, (0.70, 0.82, 1.0), 0.25)
@@ -199,6 +209,21 @@ sc.render.resolution_x, sc.render.resolution_y = 540, 960
 try: sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'
 except Exception as e: print('colour look:', e)
 sc.render.fps = 24; sc.frame_start, sc.frame_end = FA, FB
+if TRACK_ONLY:
+    import json
+    from mathutils import Vector
+    from bpy_extras.object_utils import world_to_camera_view
+    if 'kerf' in TRACK:   # the upper stone's origin is its centre: the kerf bottom sits 0.15 m below it, in the middle of the cut face
+        up = TRACK['kerf'][0]; TRACK['kerf'] = (up, (xk - up.location.x, -up.location.y, -up.location.z))
+    pts = {n: [] for n in TRACK}
+    for f in range(1, F + 1):
+        sc.frame_set(f)
+        for n, (o, p) in TRACK.items():
+            w = (o.matrix_world @ Vector(p)) if o else Vector(p)
+            v = world_to_camera_view(sc, cam, w)
+            pts[n].append([round(v.x * 1080, 1), round((1 - v.y) * 1920, 1)])
+    json.dump({'fps': 24, 'frames': F, 'points': pts}, open(os.path.join(out, f'track_{SHOT}.json'), 'w'))
+    print('track written', SHOT, list(pts)); sys.exit(0)
 sc.render.filepath = os.path.join(out, 'f_'); sc.render.image_settings.file_format = 'PNG'
 bpy.ops.render.render(animation=True)
 print('done', SHOT, FA, FB)

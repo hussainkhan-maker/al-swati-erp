@@ -1,0 +1,31 @@
+# Where the key parts of each 3D shot are on screen, frame by frame (Blender, no rendering: about a minute), so the motion
+# design layer (gold lines, glass cards, arrows) can stick to the 3D parts. Writes track_<shot>.json to the branch media-3d,
+# next to the shots. Started by hand only.
+name: 3D track
+on:
+  workflow_dispatch:
+    inputs:
+      script: { description: "Script in video/3d (without .py)", default: updown_story }
+      frames: { description: "Frames of shots 1..5, comma separated", default: "114,142,134,130,154" }
+permissions: { contents: write }
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Blender 4.2 LTS
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 > /dev/null
+          curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o b.tar.xz https://download.blender.org/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz \
+            || curl -fsSL --retry 4 --retry-delay 20 -o b.tar.xz https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.0-linux-x64.tar.xz
+          mkdir -p /opt/blender && tar -xJf b.tar.xz -C /opt/blender --strip-components=1
+      - name: Track every shot
+        run: |
+          for s in 1 2 3 4 5; do F=$(echo "${{ inputs.frames }}" | cut -d, -f$s)
+            /opt/blender/blender -b -P "video/3d/${{ inputs.script }}.py" -- out $s $F 1 $F track 2>&1 | grep -E "track written|Error|Traceback|line [0-9]" ; done
+          ls -la out
+      - name: Add them to the branch media-3d
+        run: |
+          git clone -q --depth 1 -b media-3d "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" m
+          cp out/track_*.json m/ && cd m && git add . && git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Tracking of the 3D shots" && git push -q
