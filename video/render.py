@@ -99,6 +99,15 @@ def fit_voice(plan, need_audio=True):
     return plan
 
 
+def fit_tracks(plan):
+    """Loads the tracking data of clips with a motion design layer (bg.track: where the 3D parts are, frame by frame)."""
+    for s in plan.get('shots', []):
+        bg = s.get('bg') or {}
+        if bg.get('overlay') and bg.get('track') and not bg.get('trackData'):
+            bg['trackData'] = json.load(open(fetch(bg['track'])))
+    return plan
+
+
 def music_seed(plan):
     if isinstance(plan.get('seed'), (int, float)): return int(plan['seed'])
     words = json.dumps([s.get('text') for s in plan.get('shots', [])], ensure_ascii=False, sort_keys=True)
@@ -168,7 +177,7 @@ def layout(shots):
 
 class Renderer:
     def __init__(self, plan, need_audio=True):
-        plan = fit_voice(plan, need_audio)
+        plan = fit_tracks(fit_voice(plan, need_audio))
         self.shots = check(plan); self.starts, self.dur = layout(self.shots)
         self.look = plan.get('look') if plan.get('look') in ('brand', 'gold', 'blueprint', 'alert', 'sand', 'fresh') else 'gold'
         self.seed = music_seed(plan)
@@ -179,7 +188,7 @@ class Renderer:
         self.pg.goto('file://' + HERE + '/text.html')
         info = self.pg.evaluate('p => setup(p)', {'shots': self.shots, 'look': self.look, 'series': series})
         self.sc = None
-        if any(s['bg']['kind'] == 'scene' for s in self.shots):   # the drawn scenes: their own page, with no way out to the network
+        if any(s['bg']['kind'] == 'scene' or s['bg'].get('overlay') for s in self.shots):   # drawn scenes and overlays: their own page, no network
             self.sc = self.b.new_page(viewport={'width': W, 'height': H})
             self.sc.route('**/*', lambda r: r.continue_() if r.request.url.startswith(('file://' + HERE + '/', 'data:')) else r.abort())
             self.sc.goto('file://' + HERE + '/scene.html'); self.sc.evaluate('document.fonts.ready')
@@ -207,7 +216,12 @@ class Renderer:
         if sh.scene:
             self.sc.evaluate(f'drawScene({j}, {i / FPS:.5f})')
             out = np.asarray(Image.open(io.BytesIO(self.sc.screenshot(type='jpeg', quality=96))).convert('RGB')).astype(np.float32)
-        else: out = sh.background(i).astype(np.float32)
+        else:
+            out = sh.background(i).astype(np.float32)
+            if sh.s['bg'].get('overlay') and self.sc:   # the motion design layer over the clip
+                self.sc.evaluate(f'drawOverlay({j}, {i / FPS:.5f})')
+                lay = np.asarray(Image.open(io.BytesIO(self.sc.screenshot(omit_background=True, type='png'))).convert('RGBA')).astype(np.float32)
+                a = lay[..., 3:4] / 255; out = out * (1 - a) + lay[..., :3] * a
         self.pg.evaluate(f'render({T:.5f})')
         ov = np.asarray(Image.open(io.BytesIO(self.pg.screenshot(omit_background=True, type='png'))).convert('RGBA')).astype(np.float32)
         a = ov[..., 3:4] / 255; out = out * (1 - a) + ov[..., :3] * a

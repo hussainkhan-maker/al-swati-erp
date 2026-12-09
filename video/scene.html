@@ -6,6 +6,9 @@
      text layer (text.html) goes on top, so the upper third of every scene stays calm.
      A scene shot's background in the plan:  {"kind":"scene","scene":"<name>", ...parameters}   one of SCENES below, or
                                             {"kind":"scene","code":"<JavaScript>"}             own drawing, see CODE below.
+     A clip (filmed or 3D) can carry a motion design layer:  {"kind":"clip","url":"…mp4","overlay":"<JavaScript>","track":"…json"}
+       the overlay code is like CODE but draws on a transparent page and gets a 7th argument TR: TR("angle") is where that
+       part of the 3D model is on screen at this moment (from video/3d tracking), so lines and cards stay pinned to it.
      The plan's "look" (brand | gold | blueprint | alert | sand | fresh) colours the studio backdrop (blueprint adds a fine grid).
      Everything is a function of the time t (seconds from the start of the shot): no timers, no random numbers at draw time.
 
@@ -503,7 +506,15 @@ window.setupScenes = function (arg) {
   defs();
   DURS = shots.map(s => s.dur);
   LIST = shots.map(s => {
-    const b = s.bg || {}; if (b.kind !== "scene") return null;
+    const b = s.bg || {};
+    if (b.kind === "clip" && b.overlay) {   // a motion design layer over a filmed or 3D clip; TR(name) = where that part is now
+      const fn = new Function("K", "t", "dur", "W", "H", "TR", b.overlay), tr = b.trackData;
+      const TR = (t) => (name) => { const a = tr && tr.points && tr.points[name]; if (!a || !a.length) return [540, 1260];
+        const f = clamp(t * (tr.fps || 24), 0, a.length - 1), i = Math.floor(f), k = f - i, p = a[i], q = a[Math.min(a.length - 1, i + 1)];
+        return [lerp(p[0], q[0], k), lerp(p[1], q[1], k)]; };
+      return (t) => fn(K, t, s.dur, W, H, TR(t));
+    }
+    if (b.kind !== "scene") return null;
     if (b.code) { const fn = new Function("K", "t", "dur", "W", "H", b.code); return (t) => fn(K, t, s.dur, W, H); }
     const sc = SCENES[b.scene]; if (!sc) throw new Error("unknown scene: " + b.scene);
     return (t) => sc(K, t, s.dur, b);
@@ -514,7 +525,14 @@ window.setupScenes = function (arg) {
 /* The camera: every drawn shot is filmed like a small 3D set: a slow push-in and a gentle turn (2.5D), each shot turning
    another way, with a soft key light that drifts across it. Ready scenes and own drawings get it alike. */
 let DURS = [];
+/* A motion design layer on a transparent page, laid over a clip by render.py (no camera move, no light, no backdrop). */
+window.drawOverlay = function (j, t) {
+  document.documentElement.style.background = "transparent"; document.body.style.background = "transparent";
+  const svg = document.getElementById("s"); svg.style.transform = "none";
+  document.getElementById("g").innerHTML = LIST[j](t);
+};
 window.drawScene = function (j, t) {
+  document.documentElement.style.background = BACK.studio[0]; document.body.style.background = BACK.studio[0];
   const d = DURS[j] || 4, k = clamp(t / d), e = K.io(k), a = [[5, 2], [-5, -1.5], [4, -2], [-4, 1.6]][j % 4];
   // a second beat in the middle of a long shot: a quick zoom step, so the picture changes every 2-3 seconds (owner, 9 Dec 2026)
   const beat = d > 4 ? .035 * K.out(K.P(t, d * .5, .35)) : 0;

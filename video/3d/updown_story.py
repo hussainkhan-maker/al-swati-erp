@@ -129,6 +129,9 @@ if SHOT in (1, 2):   # the facade: lights for a model about 2 m wide
     k = (1 * 4 + 2) * 2 + 1   # the angle of the middle stone of the third row, its right one
     TRACK.update({'angle': (parts['angles'][k * 4 + 2], (0, 0, 0)), 'nut': (parts['anchors'][k * 3 + 2], (0, 0, 0)),
                   'stone': (parts['stones'][6], (0.015, 0, 0.1)), 'wall': (None, (0.0, 0.62, 0.62))})
+    k2 = (2 * 4 + 2) * 2 + 1   # the right-hand column (seen from the side in the exploded view)
+    TRACK.update({'angle_r': (parts['angles'][k2 * 4 + 1], (0, 0, 0)), 'nut_r': (parts['anchors'][k2 * 3 + 2], (0, 0, 0)),
+                  'stone_r': (parts['stones'][10], (0.015, 0.2, 0.1))})
     # all the stones share one material; its Value node holds the scan height (stone above it is see-through)
     m = parts['stones'][0].data.materials[0]
     nt = m.node_tree; val = nt.nodes.new('ShaderNodeValue')
