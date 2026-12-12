@@ -5,7 +5,7 @@
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from "expo-speech-recognition";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { subAr, subHeard, subKey, useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
@@ -47,9 +47,20 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
   const part = (k: string) => r2(lines.filter((l) => (l.system || "") === k).reduce((t, l) => t + area(l), 0));
   const sysName = (k: string) => (k === "channel" ? L("C-channel (steel)", "قناة (حديد)", "چینل (حدید)") : k === "wall" ? L("Wall (plain)", "جدار (سادة)", "دیوار (سادہ)") : "");
 
+  // iPhone (web app): the phone's recogniser stops by itself at short pauses, and the stop of an earlier session can come
+  // after the next one has begun. Each restart then ended the other one: on, off, on, off while he held the button. On the
+  // web the sessions are now counted: only the end of the last open session starts it again, and no new session is started
+  // while one is open or still starting. Words heard but not yet final are kept across the restart.
+  const WEB = Platform.OS === "web";
+  const open = useRef(0), pending = useRef(0), trace = useRef<string[]>([]), t0 = useRef(0), restarts = useRef(0);
+  const note = (s: string) => { if (WEB && trace.current.length < 150) trace.current.push(`${((Date.now() - t0.current) / 1000).toFixed(2)} ${s}`); };
   const listen = () => {
     if (!want.current) return;
-    try { ExpoSpeechRecognitionModule.start({ lang: speechLang(lang), interimResults: true, continuous: true, contextualStrings: [...WORDS, ...subs].slice(0, 100) } as any); setOn(true); } catch { /* already listening */ }
+    if (WEB && (open.current > 0 || (pending.current && Date.now() - pending.current < 2500))) { note(`listen skipped (open ${open.current})`); return; }
+    if (WEB) pending.current = Date.now();
+    note("start()");
+    try { ExpoSpeechRecognitionModule.start({ lang: speechLang(lang), interimResults: true, continuous: true, contextualStrings: [...WORDS, ...subs].slice(0, 100) } as any); setOn(true); }
+    catch (e: any) { pending.current = 0; note(`start failed: ${e?.message || e}`); /* already listening */ }
   };
   /** Say it aloud. The microphone stays off until he taps it for the next place. */
   const tell = (text: string) => { setMsg(text); say(text, { language: sl }); };
@@ -134,19 +145,36 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
   const flush = () => { const t = (buf.current + " " + partial.current).trim(); buf.current = ""; partial.current = ""; kept.current = ""; setHearing(""); if (t) { queue.current.push(t); pump(); } };
   useSpeechRecognitionEvent("result", (e: any) => {
     if (isSpeaking()) return; // its own voice is never written down
+    if (WEB && pending.current) { pending.current = 0; if (!open.current) open.current = 1; } // it is listening, even if the phone never said "start"
     let tr: string = String(e.results?.[0]?.transcript ?? "").trim(); if (!tr) return;
     if (kept.current && tr.startsWith(kept.current)) tr = tr.slice(kept.current.length).trim(); // some phones repeat everything said so far
     if (!tr) return;
     if (e.isFinal) { kept.current = (kept.current + " " + tr).trim(); buf.current = (buf.current + " " + tr).trim(); partial.current = ""; setHearing(buf.current); if (!held.current) flush(); }
     else { partial.current = tr; setHearing((buf.current + " " + tr).trim()); }
   });
+  useSpeechRecognitionEvent("start", () => { pending.current = 0; open.current += 1; note(`started (open ${open.current})`); });
   useSpeechRecognitionEvent("end", () => {
+    if (WEB) {
+      if (pending.current && open.current === 0 && Date.now() - pending.current < 400) { note("end of an earlier session (ignored)"); return; }
+      pending.current = 0; open.current = Math.max(0, open.current - 1); note(`end (open ${open.current}, held ${held.current})`);
+      if (open.current > 0) return; // an earlier session ended; the newer one is still listening
+      if (partial.current) { buf.current = (buf.current + " " + partial.current).trim(); partial.current = ""; }
+      kept.current = "";
+      if (held.current) { restarts.current += 1; setTimeout(() => { if (held.current) listen(); }, 120); return; }
+      setOn(false); want.current = false; flush(); return;
+    }
     if (Date.now() - started.current < 500 && held.current) return; // the end of an earlier page, not of this hold
     kept.current = "";
     if (held.current) { setTimeout(() => { if (held.current) listen(); }, 150); return; } // the phone stopped by itself in a pause: keep listening while he holds
     setOn(false); want.current = false; flush();
   });
   useSpeechRecognitionEvent("error", (e: any) => {
+    if (WEB) {
+      note(`error ${e?.error || ""} ${e?.message || ""}`.trim()); pending.current = 0;
+      // "end" follows an error and starts it again; if a phone does not send it, it is started again here
+      if (held.current && (e?.error === "no-speech" || e?.error === "aborted")) { setTimeout(() => { if (held.current && open.current === 0 && !pending.current) listen(); }, 700); return; }
+      if (e?.error === "aborted") return; // an earlier session that was ended on purpose
+    }
     if (e?.error === "aborted" && Date.now() - started.current < 500) return;
     kept.current = "";
     if (held.current && (e?.error === "no-speech" || e?.error === "aborted")) { setTimeout(() => { if (held.current) listen(); }, 300); return; }
@@ -165,16 +193,23 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
 
   const pressIn = async () => {
     held.current = true; pressedAt.current = Date.now(); hush(); setMsg(""); buf.current = ""; partial.current = ""; kept.current = "";
+    trace.current = []; t0.current = Date.now(); restarts.current = 0; note("press");
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!p.granted) { held.current = false; setMsg(L("Allow the microphone for this app.", "اسمح بالميكروفون لهذا التطبيق.", "اس ایپ کو مائیک کی اجازت دیں۔")); return; }
     if (!held.current) return; // he already let go (the permission question was on the screen)
     stopListening(); await new Promise((r) => setTimeout(r, 150)); // anything left listening from another page is ended first
     if (!held.current) return;
+    if (WEB) { open.current = 0; pending.current = 0; }
     want.current = true; started.current = Date.now(); listen();
   };
   const pressOut = () => {
     const short = Date.now() - pressedAt.current < 350;
-    held.current = false;
+    held.current = false; note("let go");
+    if (WEB && !short) setTimeout(() => { // a hold that restarted or failed is written down, so it can be fixed (admin only)
+      if (restarts.current < 2 && !trace.current.some((x) => /error|failed/.test(x))) return;
+      const nav: any = (globalThis as any).navigator || {};
+      supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: `Mic trace: ${restarts.current} restarts in one hold`, body: trace.current.join("\n"), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, lang: speechLang(lang), heard: (buf.current + " " + partial.current).trim().slice(0, 300) } }).then(() => {}, () => {});
+    }, 2500);
     if (short && !buf.current && !partial.current) { want.current = false; stopListening(); setOn(false); setMsg(L("Hold the button while you talk. Let go when done.", "اضغط مطولًا وأنت تتكلم، واترك عند الانتهاء.", "بولتے وقت بٹن دبا کر رکھیں۔ بات ختم ہو تو چھوڑ دیں۔")); return; }
     try { ExpoSpeechRecognitionModule.stop(); } catch { /* already stopped */ }
     // If the phone never reports the end, what was heard is still written.
