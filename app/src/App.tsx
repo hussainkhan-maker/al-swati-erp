@@ -4,10 +4,13 @@ import { ActivityIndicator, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FlowProvider } from "./components/Flows";
 import { DataProvider, Profile } from "./lib/data";
+import { catchAppErrors } from "./lib/errors";
 import { supabase } from "./lib/supabase";
 import Login, { SetPassword } from "./screens/Login";
 import PublicBlog from "./screens/PublicBlog";
 import Shell from "./screens/Shell";
+
+catchAppErrors(); // any error the screens do not catch is written down for the Fixer
 
 // The public blog (…/blog/) is open to everyone, without signing in.
 const isBlog = Platform.OS === "web" && typeof location !== "undefined" && /\/blog(\/|$)/.test(location.pathname);

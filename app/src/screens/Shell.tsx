@@ -1,4 +1,6 @@
 // The frame around every account: bottom tabs, offline / waiting banners, fingerprint lock, 06:00–18:00 location.
+import Catch from "../components/Catch";
+import { setErrorContext } from "../lib/errors";
 import * as LocalAuthentication from "expo-local-authentication";
 import { Platform } from "react-native";
 import React, { useEffect, useRef, useState } from "react";
@@ -183,6 +185,7 @@ export default function Shell() {
   );
 
   const cur = tabs.find((x) => x.key === tab) || tabs[0];
+  setErrorContext(sub || cur.key, role); // which page an error came from
   const Body = sub ? SUBS[sub] : cur.C;
   // Laptop sidebar: every main page in one list (admin's "More" pages are listed directly).
   const T_ = (k: string) => { const x = tabs.find((y) => y.key === k)!; return { key: k, label: x.label, icon: x.icon, isSub: false }; };
@@ -260,7 +263,7 @@ export default function Shell() {
         {sub && !wide && <SafeAreaView edges={["top"]}><Pressable onPress={() => setSub(null)} style={{ padding: 14, flexDirection: row }}><Text style={{ color: c.accent, fontSize: 17, fontWeight: "700" }}>‹ {lang === "ar" ? "رجوع" : lang === "ur" ? "واپس" : "Back"}</Text></Pressable></SafeAreaView>}
         {topbar}
         {/* Each page fades up as it opens. */}
-        <Rise key={sub || tab} style={{ flex: 1 }}><Body go={(k: string) => (SUBS[k] ? setSub(k) : setTab(k))} /></Rise>
+        <Rise key={sub || tab} style={{ flex: 1 }}><Catch name={sub || tab} lang={lang}><Body go={(k: string) => (SUBS[k] ? setSub(k) : setTab(k))} /></Catch></Rise>
         {/* AI helper on every page (phone): knows the page, suggests the next step and what to correct. On the laptop it sits in the top bar. */}
         {!wide && <Pressable accessibilityRole="button" accessibilityLabel="AI helper" onPress={() => flows("ask", { page: sub ? (SUB_LABEL[sub] || sub) : cur.label })}
           style={{ position: "absolute", bottom: 20, [row === "row-reverse" ? "left" : "right"]: 20, height: 44, paddingHorizontal: 16, borderRadius: 22, flexDirection: "row", gap: 8, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", elevation: 4, shadowColor: "#0B2A4A", shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}>
