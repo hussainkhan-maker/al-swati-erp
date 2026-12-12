@@ -9,7 +9,7 @@ import { Platform, Pressable, View } from "react-native";
 import { subAr, subHeard, subKey, useData } from "../lib/data";
 import { money, num, r2 } from "../lib/fmt";
 import { speechLang } from "../lib/i18n";
-import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
+import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mOpen, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { makeAndShare } from "../lib/pdf";
 import { measurePaper, paperHTML } from "../lib/paper";
 import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead, voiceErrKey } from "../lib/recorder";
@@ -105,7 +105,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
       const { data, error } = await supabase.functions.invoke("site", { body: { action: "edit", kind: "measure", text: fixed, lang, names: subHeard(d, subs).slice(0, 80), lines: now.current.lines.map(strip) } });
       if (error || (data as any)?.error) throw new Error((data as any)?.error || error?.message);
       const r = applyEdits(now.current.lines, (data as any).ops || [], "measure", (l: any) => toLine(l, text));
-      r.lines = r.lines.map((l: any) => ({ ...l, element: elemWord(l.element, "ar") })).filter(mValid);
+      r.lines = r.lines.map((l: any) => ({ ...l, element: elemWord(l.element, "ar") })).filter((l: any) => mValid(l) || mOpen(l));
       if (!r.changed.length && !r.removed.length && !r.added.length) { tell((data as any).ask || L("Which line? Say its number, for example: line 3.", "أي بند؟ قل رقمه، مثلًا: البند 3.", "کون سی لائن؟ نمبر بولیں، جیسے: لائن 3۔")); return; }
       keep(); setLines(r.lines); now.current.lines = r.lines;
       if (!(await save(r.lines))) return;
@@ -129,13 +129,42 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     const said = r.party ? subKey(d, r.party) || subs.find((x) => x.toLowerCase() === String(r.party).toLowerCase()) : "";
     if (said && now.current.party && said !== now.current.party) switchParty(said);
     if (r.party && !now.current.party) { const hit = said || String(r.party); setParty(hit); now.current.party = hit; }
-    const got = (r.lines || []).map((l: any) => toLine(l, text)).filter(mValid);
+    // A new subcontractor ("naya sub contractor hai, naam Rahman"): his own sheet starts, even when another one was chosen.
+    const np = String(r.party || "").trim();
+    if (np && !said && r.new_party && now.current.party && np.toLowerCase() !== String(now.current.party).toLowerCase()) switchParty(np);
+    const heardParty = np && r.new_party ? L(`New subcontractor: ${np}. `, `مقاول جديد: ${np}. `, `نیا ٹھیکیدار: ${np}۔ `) : "";
+    // One size only: the place waits for its other size; a later single size fills the place that is waiting for it.
+    let cur = [...now.current.lines]; const done: number[] = [], waiting: any[] = [], got: any[] = [];
+    for (const l of (r.lines || []).map((x: any) => toLine(x, text))) {
+      if (mOpen(l)) {
+        const v = n0(l.l) || n0(l.w);
+        let k = -1; for (let i = cur.length - 1; i >= 0; i--) if (mOpen(cur[i]) && (!l.element || !cur[i].element || l.element === cur[i].element)) { k = i; break; }
+        if (k >= 0) {
+          const o = cur[k], n: any = { ...o, ...(n0(o.l) > 0 ? { w: v } : { l: v }), heard: [o.heard, text].filter(Boolean).join(" + ") };
+          if (mQty(l) > 1 && mQty(o) <= 1) n.qty = mQty(l);
+          cur[k] = n; done.push(k);
+        } else { const w = { ...l, l: n0(l.l), w: n0(l.w) }; waiting.push(w); }
+      } else if (mValid(l)) got.push(l);
+    }
+    if (done.length || waiting.length) {
+      keep(); const next = [...cur, ...got, ...waiting]; setLines(next); now.current.lines = next;
+      if (!(await save(next))) return;
+      const T = r2(next.reduce((t, l) => t + area(l), 0));
+      const said1 = [
+        ...done.map((k) => { const l = next[k]; return `${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || L("line " + (k + 1), "البند " + (k + 1), "لائن " + (k + 1))} ${l.l} ${L("by", "في", "ضرب")} ${l.w}، ${money(mGross(l))}`; }),
+        ...got.map((l: any) => `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${l.element || l.place || ""}${mSized(l) ? ` ${l.l} ${L("by", "في", "ضرب")} ${l.w}` : ""}، ${money(mGross(l))}`),
+        ...waiting.map((l: any) => n0(l.w) > 0
+          ? L(`${l.element || "line"} width ${l.w} written. Say the length when it is measured`, `${l.element || "البند"} عرض ${l.w} كُتب. قل الطول عند قياسه`, `${l.element || "لائن"} عرض ${l.w} لکھ لیا۔ طول ناپ کر بتائیں`)
+          : L(`${l.element || "line"} length ${l.l} written. Say the width when it is measured`, `${l.element || "البند"} طول ${l.l} كُتب. قل العرض عند قياسه`, `${l.element || "لائن"} طول ${l.l} لکھ لیا۔ عرض ناپ کر بتائیں`)),
+      ];
+      tell(`${heardParty}${said1.join("۔ ")}۔ ${L("Total", "المجموع", "کل")} ${money(T)}`); return;
+    }
     if (!got.length) { tell(/\d/.test(text) ? L("I heard one size only. Say it with a word between: 3 zarb 3, or tool 3 ardh 3.", "سمعت مقاسًا واحدًا فقط. قلها هكذا: 3 ضرب 3، أو طول 3 عرض 3.", "صرف ایک ناپ سنا۔ ایسے بولیں: 3 ضرب 3، یا طول 3 عرض 3۔") : L(`Ready${now.current.party ? ", " + now.current.party : ""}. Say each place.`, `جاهز${now.current.party ? "، " + now.current.party : ""}. قل كل مكان.`, `تیار${now.current.party ? "، " + now.current.party : ""}۔ ہر جگہ بولتے جائیں۔`)); return; }
     keep(); const next = [...now.current.lines, ...got]; setLines(next); now.current.lines = next;
     if (!(await save(next))) return; // the reason it was not saved stays on the screen instead of a read-back that sounds like success
     const T = r2(next.reduce((t, l) => t + area(l), 0));
     const back = got.map((l: any) => { const sized = n0(l.l) > 0 && n0(l.w) > 0; return `${mIsDed(l) ? L("deduction ", "خصم ", "خصم ") : ""}${mQty(l) > 1 ? mQty(l) + " " : ""}${l.element || l.place || ""}${sized ? ` ${l.l} ${L("by", "في", "ضرب")} ${l.w}` : ""}${n0(l.deduct) ? ` ${L("minus", "خصم", "خصم")} ${l.deduct}` : ""}، ${money(mGross(l))}`; }).join("۔ ");
-    tell(`${back}۔ ${L("Total", "المجموع", "کل")} ${money(T)}`); // no questions while he measures: the place is written, said back, and he goes on
+    tell(`${heardParty}${back}۔ ${L("Total", "المجموع", "کل")} ${money(T)}`); // no questions while he measures: the place is written, said back, and he goes on
   };
   const pump = async () => {
     if (working.current) return;
@@ -273,6 +302,8 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     setSure(false);
     if (!String(party || "").trim()) { setMsg(L("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
     if (!lines.length) { setMsg(L("Add at least one line.", "أضف بندًا واحدًا على الأقل.", "کم از کم ایک لائن ڈالیں۔")); return; }
+    const wait = lines.findIndex(mOpen);
+    if (wait >= 0) { const l = lines[wait]; setMsg(n0(l.w) > 0 ? L(`Line ${wait + 1} has no length yet. Say it, or remove the line.`, `البند ${wait + 1} بلا طول بعد. قله أو احذف البند.`, `لائن ${wait + 1} کا طول ابھی نہیں۔ بتائیں یا لائن ہٹا دیں۔`) : L(`Line ${wait + 1} has no width yet. Say it, or remove the line.`, `البند ${wait + 1} بلا عرض بعد. قله أو احذف البند.`, `لائن ${wait + 1} کا عرض ابھی نہیں۔ بتائیں یا لائن ہٹا دیں۔`)); return; }
     want.current = false; stopListening(); setOn(false); setEnding(true);
     if (await save(lines, "final")) { await reload(["site_sheets"]); setSent(true); const m = role === "supervisor" ? L("Sent for approval. The m² are added when Abu or the owner approves.", "أُرسل للاعتماد. تضاف الأمتار بعد الموافقة.", "منظوری کے لیے بھیج دیا۔ منظوری کے بعد میٹر جڑیں گے۔") : L("Saved as final. Open it under Orders & measurements to approve.", "حُفظ نهائيًا. افتحه من الطلبات والقياسات للاعتماد.", "فائنل محفوظ۔ آرڈر اور پیمائش میں کھول کر منظور کریں۔"); setMsg(m); say(m, { language: sl }); await pdf(); }
     setEnding(false);
@@ -309,8 +340,8 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
               <View style={[CELL, { flex: HEAD[0][1], borderColor: P.line }]}><T color={P.soft} size={14}>{i + 1}</T></View>
               <View style={[CELL, { flex: HEAD[1][1], borderColor: P.line }]}><T bold size={16} color={mIsDed(l) ? P.ded : P.ink}>{[mIsDed(l) ? "خصم" : "", l.element, l.place].filter(Boolean).join(" - ") || "—"}</T>{l.system ? <T color={P.soft} size={12}>{l.system === "channel" ? "حديد" : "سادة"}</T> : null}</View>
               <View style={[CELL, { flex: HEAD[2][1], borderColor: P.line }]}><T color={P.ink} size={16}>{String(mQty(l))}</T></View>
-              <View style={[CELL, { flex: HEAD[3][1], borderColor: P.line }]}><T color={P.ink} size={16}>{n0(l.l) > 0 ? String(l.l) : ""}</T></View>
-              <View style={[CELL, { flex: HEAD[4][1], borderColor: P.line }]}><T color={P.ink} size={16}>{n0(l.w) > 0 ? String(l.w) : ""}</T></View>
+              <View style={[CELL, { flex: HEAD[3][1], borderColor: P.line }]}><T color={mOpen(l) && !(n0(l.l) > 0) ? P.ded : P.ink} size={16}>{n0(l.l) > 0 ? String(l.l) : mOpen(l) ? "?" : ""}</T></View>
+              <View style={[CELL, { flex: HEAD[4][1], borderColor: P.line }]}><T color={mOpen(l) && !(n0(l.w) > 0) ? P.ded : P.ink} size={16}>{n0(l.w) > 0 ? String(l.w) : mOpen(l) ? "?" : ""}</T></View>
               <View style={[CELL, { flex: HEAD[5][1], borderColor: P.line }]}><T bold size={16} color={mIsDed(l) ? P.ded : P.ink}>{money(area(l))}</T>{n0(l.deduct) ? <T color={P.soft} size={12}>خصم {String(l.deduct)}</T> : null}</View>
               <Pressable accessibilityRole="button" accessibilityLabel="remove" disabled={sent} onPress={() => removeAt(i)} style={[CELL, { flex: HEAD[6][1], borderColor: P.line, borderLeftWidth: 0, borderRightWidth: 0, alignItems: "center" }]}><T color={P.ded} size={16}>{sent ? "" : "✕"}</T></Pressable>
             </Row>))}

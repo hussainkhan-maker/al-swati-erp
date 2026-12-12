@@ -16,6 +16,9 @@ export const mGross = size;
 /** What the line adds to the total: work adds, a deduction takes away. */
 export const mArea = (l: any) => (mIsDed(l) ? -size(l) : r2(Math.max(0, size(l) - n0(l?.deduct))));
 export const mValid = (l: any) => sized(l) || n0(l?.m2) > 0;
+/** A place measured on one side only so far (often the width of a wall first): it waits on the sheet for its other size,
+ *  which is said later and filled in. It adds nothing to the total until then, and the sheet cannot be made final with it. */
+export const mOpen = (l: any) => !mIsDed(l) && !(n0(l?.m2) > 0) && (n0(l?.l) > 0) !== (n0(l?.w) > 0);
 
 /** Every name the team uses for a measured item (Arabic, Urdu, Hindi script, Roman, English) and the one Arabic word
  *  it is always written as, for the owner, Abu and the supervisors alike. Order matters: the longer name is tried first

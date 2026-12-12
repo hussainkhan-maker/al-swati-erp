@@ -19,8 +19,28 @@ const MODEL = Deno.env.get("AI_MODEL_SITE") ?? "claude-sonnet-5-5";
 const SMART = Deno.env.get("AI_MODEL_SITE_SMART") ?? "claude-sonnet-5-5";
 const BRAIN = [SMART, "claude-haiku-5-5"];
 let NO_THINK = true; // short notes need no long thinking; if the model refuses the switch, it is left as it is
+// When Claude cannot answer (its key refused, out of credit, down), Google Gemini reads the note instead, so the site never
+// stops: from 9 to 12 Dec 2026 the Claude key was refused and every measurement came back "not understood".
+const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+const GEMINI = [Deno.env.get("AI_MODEL_SITE_GEMINI") ?? "gemini-3-flash-preview", "gemini-3.5-flash-lite"];
+let CLAUDE_OFF = 0; // the Claude key was refused: Claude is skipped for 10 minutes, then tried again
+async function gemini(model: string, system: string, content: string, max: number, ms: number) {
+  const send = (think: boolean) => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+    method: "POST", signal: AbortSignal.timeout(ms), headers: { "x-goog-api-key": GEMINI_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: content }] }],
+      generationConfig: { maxOutputTokens: Math.max(max, 2048), responseMimeType: "application/json", ...(think ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}) } }),
+  }).catch((e) => new Response(String(e), { status: 599 }));
+  let r = await send(true);
+  if (r.status === 400) r = await send(false);
+  if (!r.ok) throw new Error(`Gemini ${r.status}`);
+  const j = await r.json();
+  const text = (j.candidates?.[0]?.content?.parts ?? []).filter((x: any) => !x.thought).map((x: { text?: string }) => x.text ?? "").join("");
+  const u = j.usageMetadata || {};
+  return { text, usage: { input_tokens: u.promptTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0) } };
+}
 async function read(models: string[], system: string, content: string, max: number): Promise<{ text: string; model: string; usage: any }> {
   let last = "";
+  if (Date.now() < CLAUDE_OFF) models = [];
   // Everything before "THE NOTE:" (the rules, the team's words, the names) is the same call after call, so it is kept warm
   // (prompt caching): the reader starts on the new words at once, and it costs less.
   const at = content.lastIndexOf("THE NOTE:");
@@ -30,11 +50,18 @@ async function read(models: string[], system: string, content: string, max: numb
       body: JSON.stringify({ model, max_tokens: max, system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: parts }], ...(quiet ? { thinking: { type: "disabled" } } : {}) }) });
     let quiet = NO_THINK, r = await send(quiet);
     if (r.status === 400 && quiet) { NO_THINK = false; quiet = false; r = await send(false); }
-    if (!r.ok) { last = `AI ${r.status}`; continue; }
+    if (!r.ok) { last = `AI ${r.status}`; if (r.status === 401 || r.status === 403) { CLAUDE_OFF = Date.now() + 600000; console.error("site: Claude key refused, Gemini reads instead"); break; } continue; }
     const j = await r.json();
     const text = (j.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
     if (text.indexOf("{") >= 0 && text.lastIndexOf("}") > text.indexOf("{")) return { text, model: model + (quiet ? "" : " (thinking)"), usage: j.usage || {} };
     last = "No JSON";
+  }
+  if (GEMINI_KEY) for (const [i, model] of GEMINI.entries()) {
+    try {
+      const g = await gemini(model, system, content, max, i === 0 ? 20000 : 35000);
+      if (g.text.indexOf("{") >= 0 && g.text.lastIndexOf("}") > g.text.indexOf("{")) return { text: g.text, model, usage: g.usage };
+      last = "No JSON (" + model + ")";
+    } catch (e) { last = String((e as Error).message || e); console.error("site:", model, last); }
   }
   throw new Error(last || "AI did not answer");
 }
@@ -50,7 +77,7 @@ Site words: zawiya / زاوية = angle (bracket); tool / طول = length; ard /
 const TASK: Record<string, string> = {
   material: `This is an ORDER for accessories and materials. Write each item name in Arabic the way a Saudi building-materials shop writes it; keep brand names; if you do not know the Arabic trade word, keep the speaker's own word. Return {"party":"<supplier or shop if said, else empty>","lines":[{"name":"<item in Arabic>","size":"<size or type as said, e.g. 5×5 سم, M10×100>","qty":<number or null>,"unit":"<حبة, كرتون, كيس, متر… as said, else حبة>","note":"<anything else said about it>"}]}`,
   stone: `This is a list of STONE SIZES to order or that arrived. Sizes are in centimetres unless the speaker says metres (then convert to cm). A stone size is said WIDTH FIRST, then LENGTH: "30×60", "30 by 60", "30 60" or "tees saath" is w 30, l 60. The count of pieces is the number said with pathar / پتھر / حبة / piece / عدد / دانہ / نگ, before or after the size: "10 pathar 30×60 ke" = qty 10, w 30, l 60; "30×60 ke 10" = the same. Numbers may come as words in Urdu, Hindi or Arabic (تیس 30, چالیس 40, پچاس 50, ساٹھ 60, اسی 80, نوے 90, سو 100, ایک سو بیس 120, عشرين 20, ثلاثين 30, ستين 60): write them as digits. A point may be said as ishariya: "2 ishariya 5" is 2.5. Return {"party":"<supplier if said, else empty>","lines":[{"stone":"<which stone, in Arabic as the team says it: حجر ابيض (white stone), حجر اصفر (limestone, Riyadh stone, yellow stone), رخام (marble), جرانيت (granite), with the finish if said: ابو شرطه, مجلي, مسمفر, and the thickness if said (3 سم). If he names the stone once for the whole note it applies to every line until he names another; empty if never said>","place":"<where it goes, if said, in Arabic>","w":<width cm>,"l":<length cm>,"qty":<pieces>,"note":"<anything else said, in Arabic>"}]} Every size he says is its own line, in his order; never add two sizes together.`,
-  measure: `This is the MEASURED WORK of a subcontractor. Lengths are in metres unless the speaker says cm (then convert to metres). A point is said as ishariya (اشاریہ, इशारिया): "3 ishariya 20" is 3.20. Everything written is in Arabic; only the digits are Western. Return {"party":"<subcontractor name if said, written exactly as in Known names (he may say it in Arabic or Urdu), else empty>","lines":[{"place":"<the area or place if said, in Arabic (entrance → المدخل, front → الواجهة)>","element":"<always in Arabic: عمود (column, pillar, piller, amood), سقف (ceiling, saqaf), سوفيت (soffit), هني كومب (honeycomb), جدار (wall, deewar, jidar), جدار مستقيم (straight wall), كمرة (beam, kamra), باب (door), شباك (window), درج (stairs), ديكور (decor); any other item in its Saudi Arabic trade word; empty if not said>","qty":<how many identical pieces he said, e.g. "5 amood 4 by 2" is qty 5; 1 if he gave no count>,"l":<length m>,"w":<width or height m>,"deduct":<deduction in m², 0 if none>,"system":"<channel if he says this work is on C-channel (channel, چینل, شانل, قناة, سي شانل); wall if he says it is fixed on the wall (deewar pe, على الجدار, direct); empty if he does not say. If he says it once for the whole note, it applies to every line>"}]} DEDUCTIONS (khasam / خصم, a door, a window, any opening): a deduction is ALWAYS its own line and never belongs to the size said before or after it. Write it as a line with "ded":true, "element":"<باب, شباك or what he called it, in Arabic; empty if he only said khasam>", and its size: "l" and "w" if he gave two sizes, or "m2":<square metres> with l and w 0 if he gave one number ("khasam 1.5"). "deduct" on every line is always 0. Example: "deewar 6 by 3 khasam door 2 by 1" is two lines: the wall 6 by 3, and {"ded":true,"element":"باب","l":2,"w":1}. "system" is filled only when he says it; on a site with one kind of fixing he says nothing and it stays empty. One line per measured place. Every size he says is its own line, in the order he said it: never join two entries into one line and never add them together, even when the sizes are the same or the element is the same. Only when he himself gives a count for one size ("5 amood 4 by 2", "teen deewar 6 by 3") is it one line with that qty. Do not multiply anything.`,
+  measure: `This is the MEASURED WORK of a subcontractor. Lengths are in metres unless the speaker says cm (then convert to metres). A point is said as ishariya (اشاریہ, इशारिया): "3 ishariya 20" is 3.20. Everything written is in Arabic; only the digits are Western. Return {"party":"<subcontractor name if said, written exactly as in Known names (he may say it in Arabic or Urdu); a name that is not in Known names as he said it; else empty>","new_party":<true when he says this is a new subcontractor (naya, new, جديد, نیا) or names one that is not in Known names, else false>,"lines":[{"place":"<the area or place if said, in Arabic (entrance → المدخل, front → الواجهة)>","element":"<always in Arabic: عمود (column, pillar, piller, amood), سقف (ceiling, saqaf), سوفيت (soffit), هني كومب (honeycomb), جدار (wall, deewar, jidar), جدار مستقيم (straight wall), كمرة (beam, kamra), باب (door), شباك (window), درج (stairs), ديكور (decor); any other item in its Saudi Arabic trade word; empty if not said>","qty":<how many identical pieces he said, e.g. "5 amood 4 by 2" is qty 5; 1 if he gave no count>,"l":<length m>,"w":<width or height m>,"deduct":<deduction in m², 0 if none>,"system":"<channel if he says this work is on C-channel (channel, چینل, شانل, قناة, سي شانل); wall if he says it is fixed on the wall (deewar pe, على الجدار, direct); empty if he does not say. If he says it once for the whole note, it applies to every line>"}]} DEDUCTIONS (khasam / خصم, a door, a window, any opening): a deduction is ALWAYS its own line and never belongs to the size said before or after it. Write it as a line with "ded":true, "element":"<باب, شباك or what he called it, in Arabic; empty if he only said khasam>", and its size: "l" and "w" if he gave two sizes, or "m2":<square metres> with l and w 0 if he gave one number ("khasam 1.5"). "deduct" on every line is always 0. Example: "deewar 6 by 3 khasam door 2 by 1" is two lines: the wall 6 by 3, and {"ded":true,"element":"باب","l":2,"w":1}. "system" is filled only when he says it; on a site with one kind of fixing he says nothing and it stays empty. One line per measured place. Every size he says is its own line, in the order he said it: never join two entries into one line and never add them together, even when the sizes are the same or the element is the same. Only when he himself gives a count for one size ("5 amood 4 by 2", "teen deewar 6 by 3") is it one line with that qty. Do not multiply anything. ONE SIZE ONLY: the team often measures one side first (often the width or height of a wall) and says the other later, when it is measured. When he gives only one size for a place ("deewar ard 3", "jidar ka arz 3"), still write that line: the size in its own field (ard, arz, ardh, عرض, height, oonchai, اونچائی → "w"; tool, طول, length, lambai, لمبائی → "l") and 0 in the other; never invent the missing one. When he then gives only the missing size ("tool 5", "baqi tool 5", "ab tool 5", or one number alone), write ONE line with only that size and no element unless he names one: the app puts it on the place that is waiting for it.`,
 };
 
 Deno.serve(async (req) => {
@@ -71,10 +98,8 @@ Deno.serve(async (req) => {
     if (p.action === "learn") {
       const heard = String(p.heard || "").slice(0, 3000), kept = JSON.stringify(p.lines || []).slice(0, 4000);
       if (!heard.trim() || kept.length < 5) return json({ ok: true, learned: 0 });
-      const lr = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 700, system: SYSTEM, messages: [{ role: "user", content: `A supervisor said the NOTE; the FINAL LINES are what the team kept after correcting. List the site words, item names, brand names or ways of saying a size that this team uses and that a reader should remember next time: "said" = the word as spoken or as speech recognition wrote it, "means" = how the team writes it. Only pairs clearly supported by both texts, at most 6, none already in KNOWN. Return {"terms":[{"said":"","means":""}]}\nKNOWN: ${JSON.stringify(terms.slice(-80))}\nNOTE: ${heard}\nFINAL LINES: ${kept}` }] }) });
-      if (!lr.ok) return json({ ok: false });
-      const lt = ((await lr.json()).content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+      let lt = "";
+      try { lt = (await read(["claude-haiku-5-5"], SYSTEM, `A supervisor said the NOTE; the FINAL LINES are what the team kept after correcting. List the site words, item names, brand names or ways of saying a size that this team uses and that a reader should remember next time: "said" = the word as spoken or as speech recognition wrote it, "means" = how the team writes it. Only pairs clearly supported by both texts, at most 6, none already in KNOWN. Return {"terms":[{"said":"","means":""}]}\nKNOWN: ${JSON.stringify(terms.slice(-80))}\nNOTE: ${heard}\nFINAL LINES: ${kept}`, 700)).text; } catch { return json({ ok: false }); }
       const la = lt.indexOf("{"), lb = lt.lastIndexOf("}");
       const fresh = la >= 0 && lb > la ? (JSON.parse(lt.slice(la, lb + 1)).terms || []) : [];
       const have = new Set(terms.map((t) => t.said.toLowerCase()));
@@ -202,7 +227,7 @@ ${terms.length ? "This team's own words (said → written): " + JSON.stringify(t
     const got = await read(BRAIN, SYSTEM, content, 1800);
     await db.from("ai_usage").insert({ user_id: who.user.id, task: "site_" + kind, model: got.model, input_tokens: got.usage.input_tokens || 0, output_tokens: got.usage.output_tokens || 0 }).then(() => {}, () => {});
     const parsed = cut(got.text);
-    return json({ party: String(parsed.party || "").slice(0, 120), lines: Array.isArray(parsed.lines) ? parsed.lines.slice(0, 80) : [], ask: String(parsed.ask || "").slice(0, 300) });
+    return json({ party: String(parsed.party || "").slice(0, 120), new_party: parsed.new_party === true, lines: Array.isArray(parsed.lines) ? parsed.lines.slice(0, 80) : [], ask: String(parsed.ask || "").slice(0, 300) });
   } catch (e) {
     return json({ error: String((e as Error).message || e) }, 500);
   }

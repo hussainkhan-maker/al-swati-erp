@@ -11,7 +11,7 @@ import { Voice } from "../components/Voice";
 import { pname, subAr, subHeard, subKey, useData } from "../lib/data";
 import { pickPhoto, uploadFile } from "../lib/files";
 import { day, money, num, r2, uid } from "../lib/fmt";
-import { applyEdits, digitsOf, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
+import { applyEdits, digitsOf, EDIT_SAID, elemName, looksLikeMeasure, mArea, mGross, mIsDed, mOpen, mQty, mSized, mValid, measureDoc, namesItem, quickLine, voiceFix } from "../lib/measure";
 import { Doc, makeAndShare } from "../lib/pdf";
 import { materialPaper, measurePaper, paperHTML, stonePaper } from "../lib/paper";
 import { supabase } from "../lib/supabase";
@@ -27,7 +27,7 @@ const SITE_WORDS = ["عمود", "سقف", "جدار", "دیوار", "طول", "�
 /** What was measured, written the way the team says it (they do not read English): column → عمود, wall → دیوار / جدار… */
 export const elemWord = (e: any, _lang?: string) => elemName(e, false); // always the Arabic word, whoever is speaking
 const blank = (kind: Kind) => kind === "material" ? { name: "", size: "", qty: "", unit: "حبة", note: "" } : kind === "stone" ? { stone: "", place: "", w: "", l: "", qty: "", note: "" } : { place: "", element: "", qty: "", l: "", w: "", deduct: "", system: "", photo: "" };
-const filled = (kind: Kind, l: any) => kind === "material" ? String(l.name || "").trim() : kind === "measure" ? mValid(l) : n0(l.l) > 0 && n0(l.w) > 0;
+const filled = (kind: Kind, l: any) => kind === "material" ? String(l.name || "").trim() : kind === "measure" ? mValid(l) || mOpen(l) : n0(l.l) > 0 && n0(l.w) > 0; // a place waiting for its second size is kept
 
 export default function Sheets() {
   const { d, lang, vlang, role, profile, reload } = useData(); const c = useColors();
@@ -294,6 +294,7 @@ function Editor({ init, onClose, L, title, canReopen }: { init: any; onClose: ()
   const finish = async () => {
     if (!sure) { setSure(true); return; }
     setSure(false);
+    if (kind === "measure") { const w = lines.findIndex(mOpen); if (w >= 0) { setMsg(SAY(`Line ${w + 1} has one size only. Add the other size, or remove the line.`, `البند ${w + 1} له مقاس واحد فقط. أضف المقاس الآخر أو احذف البند.`, `لائن ${w + 1} کا ایک ہی ناپ ہے۔ دوسرا ناپ ڈالیں یا لائن ہٹا دیں۔`)); return; } }
     if (kind === "measure" && !canReopen) {
       // A supervisor's measurement waits for Abu or the owner: the m² are added when one of them approves.
       if (!String(f.party || "").trim()) { setMsg(SAY("Choose the subcontractor.", "اختر المقاول.", "ٹھیکیدار چنیں۔")); return; }
