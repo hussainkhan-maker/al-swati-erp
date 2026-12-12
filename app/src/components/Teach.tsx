@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
+import { holdRecorder, markRecognitionBroken, MIC_FATAL, recordInstead } from "../lib/recorder";
 import { supabase } from "../lib/supabase";
 import { hush, stopListening } from "../lib/talk";
 import { Btn, Icon, Row, Sheet, T, useColors } from "../ui";
@@ -21,6 +22,7 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
   const [i, setI] = useState(0), [on, setOn] = useState(false), [hearing, setHearing] = useState(""), [msg, setMsg] = useState(""), [done, setDone] = useState(0);
   const held = useRef(false), buf = useRef(""), partial = useRef(""), kept = useRef(""), at = useRef(0), idx = useRef(0); idx.current = i;
   const word = words[i];
+  const rec = useRef(holdRecorder()).current, recording = useRef(false); // iPhone web app from the Home Screen: recorded, written by the server
 
   const start = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true } as any); setOn(true); } catch { /* already listening */ } };
   const keep = async () => {
@@ -41,12 +43,17 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
     if (e.isFinal) { kept.current = (kept.current + " " + tr).trim(); buf.current = (buf.current + " " + tr).trim(); partial.current = ""; setHearing(buf.current); if (!held.current) keep(); }
     else { partial.current = tr; setHearing((buf.current + " " + tr).trim()); }
   });
-  useSpeechRecognitionEvent("end", () => { kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 150); return; } setOn(false); keep(); });
-  useSpeechRecognitionEvent("error", () => { kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 300); return; } setOn(false); keep(); });
-  useEffect(() => () => { held.current = false; stopListening(); }, []);
+  useSpeechRecognitionEvent("end", () => { if (recording.current) return; kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 150); return; } setOn(false); keep(); });
+  useSpeechRecognitionEvent("error", (e: any) => {
+    if (recording.current) return;
+    if (MIC_FATAL.includes(e?.error)) { markRecognitionBroken(); if (held.current) { recording.current = true; setOn(true); rec.start(); } else setOn(false); return; }
+    kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 300); return; } setOn(false); keep(); });
+  useEffect(() => () => { held.current = false; stopListening(); rec.cancel(); }, []);
 
   const pressIn = async () => {
     held.current = true; at.current = Date.now(); hush(); setMsg(""); buf.current = ""; partial.current = ""; kept.current = "";
+    if (recordInstead()) { recording.current = true; setOn(true); rec.start(); return; }
+    recording.current = false;
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!p.granted) { held.current = false; setMsg(L("Allow the microphone for this app.", "اسمح بالميكروفون لهذا التطبيق.", "اس ایپ کو مائیک کی اجازت دیں۔")); return; }
     if (!held.current) return;
@@ -55,6 +62,14 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
   };
   const pressOut = () => {
     const short = Date.now() - at.current < 350; held.current = false;
+    if (recording.current) {
+      recording.current = false; setOn(false);
+      if (short) { rec.cancel(); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
+      setHearing("…");
+      rec.text(vlang).then((tr) => { if (tr) { buf.current = tr; keep(); } else { setHearing(""); setMsg(L("Not heard. Say it again.", "لم أسمع. قلها مرة أخرى.", "سنائی نہیں دیا۔ دوبارہ بولیں۔")); } })
+        .catch(() => { setHearing(""); setMsg(L("Could not write it down. Check the internet and say it again.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں۔")); });
+      return;
+    }
     if (short && !buf.current && !partial.current) { stopListening(); setOn(false); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
     try { ExpoSpeechRecognitionModule.stop(); } catch { /* already stopped */ }
     setTimeout(() => { if (!held.current && (buf.current || partial.current)) { setOn(false); keep(); } }, 1500);
