@@ -7,7 +7,8 @@
 //  in Growth → Videos ("approve"): the video goes to YouTube
 //  at once, private, set to go public at the next slot (Sunday, Tuesday, Thursday or Saturday, 7 pm Riyadh): status "scheduled", and "tick" marks
 //  it "posted" when that time has passed. TikTok does not approve tools that post only to your own account, so the owner posts there himself.
-//  • "waiting" / "tick" (public, from the autopilot): how many plans wait (a number only); scheduled → posted, retry YouTube.
+//  • "waiting" / "tick" (public, from the autopilot and, since 12 Dec 2026, the server's own clock every 30 minutes): how many
+//    plans wait (a number only); scheduled → posted, retry YouTube.
 //  • "claim" / "upload_url" / "done" (only the "Video" workflow of this repository: GitHub signs each run, checked below).
 //  • "link" / "approve" / "redo" / "retry" (Super-Admin, Growth → Videos).
 //  • "yt_status" / "yt_start" / "yt_finish" / "yt_disconnect" (Super-Admin): the owner's own "Connect YouTube" (upload only).
@@ -57,7 +58,10 @@ async function waiting() {
   const { count } = await db.from("video_ideas").select("id", { count: "exact", head: true }).eq("status", "rendering").lt("render_tries", MAX_TRIES)
     .or(`render_started.is.null,render_started.lt.${staleBefore()}`);
   const { count: pics } = await db.from("blog_posts").select("id", { count: "exact", head: true }).eq("picture_status", "ready");
-  return (count ?? 0) + (pics ?? 0);
+  // a video on YouTube whose cover picture is not in storage: the workflow draws the cover again (video-cover "cover_claim")
+  const { count: covers } = await db.from("video_ideas").select("id", { count: "exact", head: true }).in("status", ["scheduled", "posted"])
+    .not("youtube_id", "is", null).is("thumb_at", null).eq("thumb_error", "no cover picture").not("plan", "is", null);
+  return (count ?? 0) + (pics ?? 0) + (covers ?? 0);
 }
 
 // ───────── blog pictures (Higgsfield → "blog" storage) ─────────
@@ -185,20 +189,33 @@ async function ytUpload(v: any, publishAt: string | null) {
   if (!put.ok || !j.id) throw new Error("YouTube upload " + put.status + ": " + JSON.stringify(j).slice(0, 300));
   return j.id as string;
 }
-/** Approve: to YouTube now, public at the next slot (or at once with when = "now"). Failures stay "approved" and are retried. */
+/** Approve: to YouTube now, public at the next slot (or at once with when = "now"). Failures stay "approved" and are retried.
+ *  One caller only may upload a video: on 28 Nov, 10 Dec and 12 Dec 2026 the same video went to YouTube twice in the same second,
+ *  because two calls both read "no youtube_id yet" and both uploaded. The row is now taken with one conditional update first
+ *  (a first approval, a failed upload to try again, or an upload that has not reported for 15 minutes); a second caller gets no
+ *  row, uploads nothing and is told what the first one did. */
 async function publish(id: string, when: string) {
   const { data: v } = await db.from("video_ideas").select("*").eq("id", id).maybeSingle();
   if (!v) throw new Error("video not found");
+  const link = (y: string) => "https://youtube.com/shorts/" + y;
+  if (v.youtube_id && ["scheduled", "posted"].includes(v.status)) return { ok: true, youtube_url: link(v.youtube_id), publish_at: v.publish_at || v.posted_at };
   if (!["review", "approved", "qa_pass"].includes(v.status)) throw new Error("this video is " + v.status);
   if (!v.video_path) throw new Error("this video has no file yet");
   const publishAt = when === "now" ? null : (v.publish_at && Date.parse(v.publish_at) > Date.now() + 30 * 60e3 ? v.publish_at : await nextSlot(v.id));
-  const now = new Date().toISOString();
-  await db.from("video_ideas").update({ status: "approved", approved_at: v.approved_at || now, publish_at: publishAt || now, review_note: null, updated_at: now }).eq("id", v.id);
+  const now = new Date().toISOString(), stuck = new Date(Date.now() - 15 * 60e3).toISOString();
+  const { data: mine } = await db.from("video_ideas")
+    .update({ status: "approved", approved_at: v.approved_at || now, publish_at: publishAt || now, review_note: null, youtube_error: null, updated_at: now })
+    .eq("id", v.id).or(`status.in.(review,qa_pass),and(status.eq.approved,youtube_error.not.is.null),and(status.eq.approved,updated_at.lt.${stuck})`)
+    .select("id").maybeSingle();
+  if (!mine) {   // another call is sending this video (or has just sent it): nothing is uploaded here
+    const { data: w } = await db.from("video_ideas").select("status, youtube_id, publish_at").eq("id", v.id).maybeSingle();
+    return { ok: true, youtube_url: w?.youtube_id ? link(w.youtube_id) : null, publish_at: w?.publish_at || publishAt || now };
+  }
   try {
     const yid = v.youtube_id || await ytUpload(v, publishAt);
-    await db.from("video_ideas").update({ status: publishAt ? "scheduled" : "posted", youtube_id: yid, youtube_url: "https://youtube.com/shorts/" + yid, youtube_error: null,
+    await db.from("video_ideas").update({ status: publishAt ? "scheduled" : "posted", youtube_id: yid, youtube_url: link(yid), youtube_error: null,
       ...(publishAt ? {} : { posted_at: now }), updated_at: new Date().toISOString() }).eq("id", v.id);
-    return { ok: true, youtube_url: "https://youtube.com/shorts/" + yid, publish_at: publishAt || now };
+    return { ok: true, youtube_url: link(yid), publish_at: publishAt || now };
   } catch (e) {
     const m = String((e as Error).message).slice(0, 500);
     await db.from("video_ideas").update({ youtube_error: m, updated_at: new Date().toISOString() }).eq("id", v.id);

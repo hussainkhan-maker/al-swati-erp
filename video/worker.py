@@ -46,8 +46,29 @@ def pictures():
             call({'action': 'pic_done', 'id': p['id'], 'ok': False, 'error': f'{type(e).__name__}: {e}'[:400]})
 
 
+def covers():
+    """Videos already on YouTube whose cover picture is not in storage: draw the cover again from the plan and upload it."""
+    jobs = call({'action': 'cover_claim'}, 'video-cover').get('covers') or []
+    if not jobs: return
+    sys.path.insert(0, HERE); import render
+    for j in jobs:
+        ok = False
+        try:
+            cov = os.path.join(HERE, 'cover-again.jpg'); render.thumb(j['plan'] or {}, cov)
+            up = call({'action': 'cover_url', 'id': j['id']}, 'video-cover')['url']
+            with open(cov, 'rb') as f:
+                req = urllib.request.Request(up, data=f.read(), method='PUT', headers={'content-type': 'image/jpeg', 'x-upsert': 'true'})
+            urllib.request.urlopen(req, timeout=120).read(); ok = True
+            print('cover made again', j['id'], flush=True)
+        except Exception:
+            traceback.print_exc()
+        call({'action': 'cover_done', 'id': j['id'], 'ok': ok}, 'video-cover')
+
+
 def main():
     try: pictures()
+    except Exception: traceback.print_exc()
+    try: covers()
     except Exception: traceback.print_exc()
     job = call({'action': 'claim'}).get('job')
     if not job:

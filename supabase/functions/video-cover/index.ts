@@ -4,6 +4,8 @@
 //  • "thumbs" (public, from the autopilot every 30 minutes): an approved video that is on YouTube and has a cover gets it as its
 //    thumbnail. YouTube allows custom thumbnails only on a channel verified by phone, so a refusal is tried again once a day
 //    (14 days at most). Covers made by hand for older videos live on the website: images/video-covers/<id>.jpg.
+//  • "cover_claim" / "cover_done" (only the "Video" workflow): a video already on YouTube whose cover is not in storage (the bucket
+//    refused JPEGs until 9 Dec 2026) has its cover drawn again from its plan, once; "thumbs" then sets it on YouTube.
 //  • "share" (public): a 3-hour link to an approved video (scheduled or posted) and its cover, for posting it on TikTok or Instagram.
 // Nothing here makes a video public: YouTube still waits for the owner's Approve in Growth → Videos.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -16,7 +18,7 @@ const GH_JWKS = createRemoteJWKSet(new URL("https://token.actions.githubusercont
 // The same Google sign-in client as the "video" function; the secret lives only in the server's secrets.
 const G_CLIENT = Deno.env.get("GOOGLE_OAUTH_CLIENT_ID") ?? "479124517333-jc3h1mj0gr1hstpkf8aorg2jof0efa04.apps.googleusercontent.com";
 const G_SECRET = Deno.env.get("GOOGLE_OAUTH_SECRET") ?? "";
-const APPROVED = ["scheduled", "posted"], MAX_TRIES = 14, SITE_COVERS = "https://al-swaticontracting.com/images/video-covers/";
+const APPROVED = ["scheduled", "posted"], REMAKING = "cover being made", MAX_TRIES = 14, SITE_COVERS = "https://al-swaticontracting.com/images/video-covers/";
 
 /** Only a run of .github/workflows/video.yml on main of this repository: GitHub signs a token for each run. */
 async function isWorker(req: Request) {
@@ -85,10 +87,23 @@ Deno.serve(async (req) => {
       const { data: c } = await db.storage.from("videos").createSignedUrl(`${v.id}.jpg`, 3 * 3600);
       return json({ url: data.signedUrl, cover: c?.signedUrl || null });
     }
+    if (p.action === "cover_claim") {   // videos on YouTube without a cover in storage: the workflow draws the cover again, once
+      if (!(await isWorker(req))) return json({ error: "Only the Video workflow of " + REPO }, 403);
+      const { data: rows } = await db.from("video_ideas").update({ thumb_error: REMAKING }).in("status", APPROVED).not("youtube_id", "is", null)
+        .is("thumb_at", null).eq("thumb_error", "no cover picture").not("plan", "is", null).select("id, plan");
+      return json({ covers: (rows || []).slice(0, 4) });
+    }
+    if (p.action === "cover_done") {   // drawn and uploaded: "thumbs" sets it on YouTube on its next round; a failure is not tried again
+      if (!(await isWorker(req))) return json({ error: "Only the Video workflow of " + REPO }, 403);
+      const { error } = await db.from("video_ideas").update(p.ok ? { thumb_tries: 0, thumb_error: null, thumb_next: null } : { thumb_error: "cover could not be made" })
+        .eq("id", id).eq("thumb_error", REMAKING);
+      if (error) throw new Error(error.message);
+      return json({ ok: true });
+    }
     if (p.action === "cover_url") {
       if (!(await isWorker(req))) return json({ error: "Only the Video workflow of " + REPO }, 403);
-      const { data: v } = await db.from("video_ideas").select("id, status").eq("id", id).maybeSingle();
-      if (!v || v.status !== "rendering") return json({ error: "not rendering" }, 409);
+      const { data: v } = await db.from("video_ideas").select("id, status, thumb_error").eq("id", id).maybeSingle();
+      if (!v || (v.status !== "rendering" && v.thumb_error !== REMAKING)) return json({ error: "not rendering" }, 409);
       const { data, error } = await db.storage.from("videos").createSignedUploadUrl(`${v.id}.jpg`, { upsert: true });
       if (error) throw new Error(error.message);
       return json({ url: data.signedUrl });
