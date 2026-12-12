@@ -5,7 +5,7 @@ import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
 import { pointFix } from "../lib/measure";
-import { canRecord, holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
+import { canRecord, holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead, voiceErrKey } from "../lib/recorder";
 import { hush, isSpeaking, stopListening } from "../lib/talk";
 import { Field, Icon, T, useColors } from "../ui";
 
@@ -61,7 +61,10 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
     base.current = value ? value + " " : ""; heard.current = false; recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true);
     offUp.current(); offUp.current = onFingerUp(() => stopRec()); // the finger comes up, wherever it is by then
     const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 90000); // never longer than 1.5 minutes
-    rec.start();
+    rec.start().then((code) => { // could not start (e.g. the phone first asked for the microphone): say why, nothing to write
+      if (!code || !recording.current || recAt.current !== at) return;
+      offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false); setErr(t(voiceErrKey(code)));
+    });
   };
   const stopRec = () => {
     if (!recording.current) return;
@@ -71,7 +74,7 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
     rec.text(vlang, hints).then((tr) => {
       if (!tr) { setErr(t("voiceUnclear")); return; }
       onChange(pointFix((base.current + tr).trim())); heard.current = true; fire.current = true; finish();
-    }).catch((e) => setErr(t(String(e?.message) === "mic-denied" ? "micDenied" : "voiceFailed"))).finally(() => setWriting(false));
+    }).catch((e) => setErr(t(voiceErrKey(e)))).finally(() => setWriting(false));
   };
 
   const go = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true, contextualStrings: hints.slice(0, 100) } as any); setOn(true); } catch { /* already listening */ } };

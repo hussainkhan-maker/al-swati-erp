@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
-import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
+import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead, voiceErrKey } from "../lib/recorder";
 import { supabase } from "../lib/supabase";
 import { hush, stopListening } from "../lib/talk";
 import { Btn, Icon, Row, Sheet, T, useColors } from "../ui";
@@ -15,7 +15,7 @@ import { Btn, Icon, Row, Sheet, T, useColors } from "../ui";
 export const TEACH_WORDS = ["عمود", "سقف", "جدار", "جدار مستقيم", "كمرة", "باب", "شباك", "درج", "خصم", "خصم باب", "خصم شباك", "طول", "عرض", "متر مربع", "حديد", "سادة", "ديكور", "3 اشاریہ 20", "0 اشاریہ 60", "3 ضرب 3", "طول 4 عرض 2", "زر", "المجدية", "الدرعية", "حجر أبيض", "حجر أصفر", "أبو شرطة", "مجلي", "مسمفر", "غلط", "بس", "زاوية", "غراء"];
 
 export function TeachSheet({ onClose }: { onClose: () => void }) {
-  const { d, lang, vlang } = useData(); const c = useColors();
+  const { d, lang, vlang, t } = useData(); const c = useColors();
   const L = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
   const saved = (d.preferences || []).find((p: any) => p.key === "teach_words")?.value?.list;
   const words: string[] = Array.isArray(saved) && saved.length ? saved : TEACH_WORDS;
@@ -31,13 +31,13 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
     if (Date.now() - recAt.current < 350) { rec.cancel(); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
     setHearing("…");
     rec.text(vlang).then((tr) => { if (tr) { buf.current = tr; keep(); } else { setHearing(""); setMsg(L("Not heard. Say it again.", "لم أسمع. قلها مرة أخرى.", "سنائی نہیں دیا۔ دوبارہ بولیں۔")); } })
-      .catch(() => { setHearing(""); setMsg(L("Could not write it down. Check the internet and say it again.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں۔")); });
+      .catch((e) => { setHearing(""); setMsg(t(voiceErrKey(e))); });
   };
   const startRec = () => {
     recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true);
     offUp.current(); offUp.current = onFingerUp(() => stopRec());
     const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 60000);
-    rec.start();
+    rec.start().then((code) => { if (!code || !recording.current || recAt.current !== at) return; offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false); setMsg(t(voiceErrKey(code))); });
   };
 
   const start = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true } as any); setOn(true); } catch { /* already listening */ } };

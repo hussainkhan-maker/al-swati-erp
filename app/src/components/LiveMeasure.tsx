@@ -12,7 +12,7 @@ import { speechLang } from "../lib/i18n";
 import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { makeAndShare } from "../lib/pdf";
 import { measurePaper, paperHTML } from "../lib/paper";
-import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
+import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead, voiceErrKey } from "../lib/recorder";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
 import { Btn, Card, Field, Icon, Row, Select, Sheet, T, useColors } from "../ui";
@@ -32,7 +32,7 @@ const CELL: any = { paddingVertical: 8, paddingHorizontal: 6, justifyContent: "c
 
 export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void }) {
   // A talking screen: it listens, answers and writes its messages in the talking language (Abu: Urdu).
-  const { d, vlang: lang, role, profile, insert, update, reload } = useData(); const c = useColors();
+  const { d, vlang: lang, role, profile, insert, update, reload, t } = useData(); const c = useColors();
   const L = (en: string, ar: string, ur: string) => (lang === "ar" ? ar : lang === "ur" ? ur : en);
   const projects = (d.projects || []).filter((p: any) => p.status !== "closed");
   const subs: string[] = (d.sub_names || (d.subcontractors || []).map((s: any) => s.name) || []).map((s: any) => (typeof s === "string" ? s : s?.name)).filter(Boolean);
@@ -213,18 +213,17 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
       note(`written: ${tr}`);
       if (!tr) { setMsg(L("Not heard. Hold the button and say it again.", "لم أسمع. اضغط مطولًا وقلها مرة أخرى.", "سنائی نہیں دیا۔ بٹن دبا کر رکھیں اور دوبارہ بولیں۔")); return; }
       buf.current = tr; partial.current = ""; flush();
-    }).catch((e) => {
-      note(`hear failed: ${e?.message || e}`);
-      setMsg(String(e?.message) === "mic-denied" ? L("Allow the microphone: hold the button again and tap Allow.", "اسمح بالميكروفون: اضغط مطولًا مرة أخرى واختر السماح.", "مائیک کی اجازت دیں: بٹن دوبارہ دبا کر رکھیں اور Allow دبائیں۔") : L("Could not write it down. Check the internet and say it again, or type it.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى، أو اكتبها.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں، یا لکھ دیں۔"));
-      const nav: any = (globalThis as any).navigator || {}; // written down for the owner, so it can be fixed
-      supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice recording could not be written", body: trace.current.join("\n"), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, error: String(e?.message || e).slice(0, 300) } }).then(() => {}, () => {});
-    }).finally(() => { if (!working.current) setBusy(false); });
+    }).catch((e) => { note(`hear failed: ${e?.message || e}`); setMsg(t(voiceErrKey(e))); }) // the failure itself is noted in the admin inbox by the recorder
+      .finally(() => { if (!working.current) setBusy(false); });
   };
   const startRec = () => {
     recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true); note("recording");
     offUp.current(); offUp.current = onFingerUp(() => stopRec()); // the finger comes up, wherever it is by then
     const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 90000);
-    rec.start();
+    rec.start().then((code) => { // could not start (e.g. the phone first asked for the microphone): say why
+      if (!code || !recording.current || recAt.current !== at) return;
+      note(`start: ${code}`); offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false); setMsg(t(voiceErrKey(code)));
+    });
   };
   const pressIn = async () => {
     if (recording.current) { stopRec(); return; } // a tap while it records (after the phone cut the hold short): done
