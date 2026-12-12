@@ -82,10 +82,19 @@ export function holdRecorder() {
       const r = await stopRecording();
       if (!r || r.blob.size < 800 || r.ms < 400) return "";
       const { data, mime } = await asWav(r.blob);
-      const { data: res, error } = await supabase.functions.invoke("hear", { body: { audio: data, mime, lang, hints: hints.slice(0, 100) } });
-      if (error) { let msg = error.message; try { const j = await (error as any).context?.json?.(); if (j?.error) msg = j.error; } catch { /* no body */ } throw new Error(msg); }
-      if ((res as any)?.error) throw new Error((res as any).error);
-      return String((res as any)?.text || "").trim();
+      const t0 = Date.now();
+      try {
+        // Normally back in 2-4 seconds; after 30 seconds he is told to say it again instead of waiting.
+        const call = supabase.functions.invoke("hear", { body: { audio: data, mime, lang, hints: hints.slice(0, 100) } });
+        const { data: res, error } = (await Promise.race([call, new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 30000))])) as any;
+        if (error) { let msg = error.message; try { const j = await (error as any).context?.json?.(); if (j?.error) msg = j.error; } catch { /* no body */ } throw new Error(msg); }
+        if ((res as any)?.error) throw new Error((res as any).error);
+        return String((res as any)?.text || "").trim();
+      } catch (e: any) {
+        const nav = G.navigator || {}; // written down for the owner (admin inbox), so it can be fixed
+        supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice recording could not be written", body: String(e?.message || e).slice(0, 400), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, seconds: Math.round((Date.now() - t0) / 1000), clip_ms: r.ms, bytes: r.blob.size } }).then(() => {}, () => {});
+        throw e;
+      }
     },
   };
 }

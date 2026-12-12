@@ -9,8 +9,10 @@ const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const FAST = Deno.env.get("AI_MODEL_FAST") ?? "";
-// Small, fast Gemini models that hear audio; the next one is tried if Google retires or limits the first.
-const MODELS = [...new Set([Deno.env.get("AI_MODEL_HEAR") ?? "", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", FAST.startsWith("gemini") ? FAST : ""].filter(Boolean))];
+// Gemini models that hear audio, fastest first. Measured 12 Dec 2026 (free key, a 3-second clip): gemini-3-flash-preview
+// 1.4-2.2 s; the flash-lite models 36-40 s for the same clip (text is fast on them, audio is not), which timed out on the phone.
+// The next model is tried if Google retires, limits or slows the first.
+const MODELS = [...new Set([Deno.env.get("AI_MODEL_HEAR") ?? "", "gemini-3-flash-preview", "gemini-3.5-flash-lite"].filter(Boolean))];
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info" };
 const LANG: Record<string, string> = { ar: "Arabic (Saudi)", ur: "Urdu", en: "English" };
 const AUDIO = /^audio\/(wav|x-wav|mp4|m4a|x-m4a|aac|mpeg|mp3|ogg|webm|flac)$/;
@@ -53,15 +55,17 @@ async function write(audio: string, mime: string, lang: string, hints: string[],
 - If nothing is said, or only noise, the text is empty.${hints.length ? `\nNames and words that may be said (spell them like this): ${hints.join(", ")}` : ""}
 Return JSON only: {"text":"<what was said>"}`;
   let last = "";
-  for (const model of MODELS) {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-      method: "POST", signal: AbortSignal.timeout(25000),
+  for (const [i, model] of MODELS.entries()) {
+    const call = (think: boolean) => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      method: "POST", signal: AbortSignal.timeout(i === 0 ? 15000 : 40000), // the phone waits: a slow model is left for the next one
       headers: { "x-goog-api-key": GEMINI_KEY, "content-type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime === "audio/x-wav" ? "audio/wav" : mime, data: audio } }, { text: prompt }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 2048, responseMimeType: "application/json" },
+        generationConfig: { temperature: 0, maxOutputTokens: 2048, responseMimeType: "application/json", ...(think ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}) },
       }),
     }).catch((e) => new Response(String(e), { status: 599 }));
+    let r = await call(true);
+    if (r.status === 400) r = await call(false); // a model that does not take the thinking setting
     if (!r.ok) { const e = `${model} ${r.status}: ${(await r.text()).slice(0, 160)}`; last += (last ? " | " : "") + e; console.error("hear:", e); continue; }
     const j = await r.json();
     try { const m = j.usageMetadata || {}; await admin.from("ai_usage").insert({ user_id: uid, task: "hear", model, input_tokens: m.promptTokenCount || 0, output_tokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0), cache_read: 0, cache_write: 0 }); } catch { /* the log never blocks the answer */ }
