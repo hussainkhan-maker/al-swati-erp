@@ -2,7 +2,9 @@
 //  Four times a week Claude (a scheduled task with the Higgsfield connector) makes the pictures and clips and writes the plan into
 //  video_ideas with status "rendering". The autopilot workflow asks "waiting" every 30 minutes and then starts the GitHub
 //  workflow "Video", which takes the plan ("claim"), renders the MP4 (video/render.py), uploads it ("upload_url") and reports
-//  ("done"): status "review". The owner watches it in Growth → Videos and presses Approve ("approve"): the video goes to YouTube
+//  ("done"): status "review". Since 12 Dec 2026 the QA agent checks it and sets status "qa_pass" (or sends it back as "idea" with a
+//  review_note); "tick" then publishes a "qa_pass" video exactly like the owner's Approve. The owner can still press Approve himself
+//  in Growth → Videos ("approve"): the video goes to YouTube
 //  at once, private, set to go public at the next slot (Sunday, Tuesday, Thursday or Saturday, 7 pm Riyadh): status "scheduled", and "tick" marks
 //  it "posted" when that time has passed. TikTok does not approve tools that post only to your own account, so the owner posts there himself.
 //  • "waiting" / "tick" (public, from the autopilot): how many plans wait (a number only); scheduled → posted, retry YouTube.
@@ -12,7 +14,7 @@
 //  • "pic_claim" / "pic_upload" / "pic_done" (the same workflow): blog pictures. Every morning Claude makes a Higgsfield picture
 //    for each new blog draft (blog_posts.picture_status "ready" with picture_src); the workflow saves it as a 1600x900 JPEG in the
 //    public "blog" storage and it goes on the post and its other-language twin ("done").
-// Nothing goes public without the owner's Approve (videos) or Publish (blog posts).
+// Nothing goes public without a pass of the QA agent or the owner's own Approve (videos), or a Publish (blog posts).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
 
@@ -187,7 +189,7 @@ async function ytUpload(v: any, publishAt: string | null) {
 async function publish(id: string, when: string) {
   const { data: v } = await db.from("video_ideas").select("*").eq("id", id).maybeSingle();
   if (!v) throw new Error("video not found");
-  if (!["review", "approved"].includes(v.status)) throw new Error("this video is " + v.status);
+  if (!["review", "approved", "qa_pass"].includes(v.status)) throw new Error("this video is " + v.status);
   if (!v.video_path) throw new Error("this video has no file yet");
   const publishAt = when === "now" ? null : (v.publish_at && Date.parse(v.publish_at) > Date.now() + 30 * 60e3 ? v.publish_at : await nextSlot(v.id));
   const now = new Date().toISOString();
@@ -210,6 +212,9 @@ async function tick() {
   // an approved video whose YouTube upload failed: try again (once an hour, while YouTube is connected)
   const L = await yLink();
   if (L?.refresh_token) {
+    // The QA agent passed it (owner's rule of 12 Dec 2026: a video that passes QA goes out without his Approve): to YouTube at the next slot
+    const { data: passed } = await db.from("video_ideas").select("id").eq("status", "qa_pass").order("updated_at").limit(2);
+    for (const r of passed || []) { const x = await publish(r.id, "slot"); out.push("qa_pass " + r.id + ": " + (x.ok ? "ok" : x.error)); }
     const { data: again } = await db.from("video_ideas").select("id, publish_at, updated_at").eq("status", "approved").not("youtube_error", "is", null).lt("updated_at", new Date(Date.now() - H).toISOString()).limit(2);
     for (const r of again || []) { const x = await publish(r.id, r.publish_at && Date.parse(r.publish_at) > Date.now() + 30 * 60e3 ? "slot" : "now"); out.push("retry " + r.id + ": " + (x.ok ? "ok" : x.error)); }
   }
