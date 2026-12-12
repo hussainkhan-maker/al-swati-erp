@@ -89,3 +89,26 @@ export function holdRecorder() {
     },
   };
 }
+
+// Holding the button on an iPhone web app: the browser can end a press by itself (a small finger movement starts a
+// scroll, the phone cancels the touch, the window loses focus). That is not "let go": the recording carries on and
+// stops when the finger really comes up (anywhere on the screen) or when the button is tapped once more.
+/** The press ended because the finger came up (not because the browser or the page cut it off). */
+export const isRelease = (e: any) => { const t = String(e?.nativeEvent?.type ?? e?.type ?? ""); return !t || /(end|up)$/.test(t) || t === "click"; };
+/** Calls fn once, the next time a finger (or mouse) comes up anywhere on the page. Returns a function that cancels it. */
+export function onFingerUp(fn: () => void): () => void {
+  const d: any = G.document; if (!d?.addEventListener) return () => {};
+  const kinds = ["touchend", "pointerup", "mouseup"];
+  const off = () => kinds.forEach((k) => d.removeEventListener(k, h, true));
+  function h() { off(); fn(); }
+  kinds.forEach((k) => d.addEventListener(k, h, true));
+  return off;
+}
+const cutSeen = new Set<string>();
+/** Writes down once per app start what cut a hold short, so it can be checked (admin inbox). */
+export function noteCut(e: any, where: string) {
+  const t = String(e?.nativeEvent?.type ?? e?.type ?? "unknown");
+  if (cutSeen.has(where + t)) return; cutSeen.add(where + t);
+  const nav = G.navigator || {};
+  supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: `Mic hold cut by "${t}" (${where}); recording carried on`, body: "", data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null } }).then(() => {}, () => {});
+}

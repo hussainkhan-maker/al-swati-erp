@@ -12,7 +12,7 @@ import { speechLang } from "../lib/i18n";
 import { applyEdits, EDIT_SAID, elemName, namesItem, mArea, mGross, mIsDed, mQty, mSized, mValid, measureDoc, quickLine, voiceFix } from "../lib/measure";
 import { makeAndShare } from "../lib/pdf";
 import { measurePaper, paperHTML } from "../lib/paper";
-import { holdRecorder, markRecognitionBroken, MIC_FATAL, recordInstead } from "../lib/recorder";
+import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
 import { supabase } from "../lib/supabase";
 import { hush, isSpeaking, say, stopListening } from "../lib/talk";
 import { Btn, Card, Field, Icon, Row, Select, Sheet, T, useColors } from "../ui";
@@ -55,7 +55,8 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
   const WEB = Platform.OS === "web";
   // iPhone web app from the Home Screen: Apple allows no speech recognition there ("service-not-allowed"), which was the
   // real cause of the on-off. There the sound is recorded while he holds and written down by the server when he lets go.
-  const rec = useRef(holdRecorder()).current, recording = useRef(false);
+  const rec = useRef(holdRecorder()).current, recording = useRef(false), offUp = useRef<() => void>(() => {}), recAt = useRef(0);
+  const [loose, setLoose] = useState(false); // the phone cut the hold short: recording goes on until the finger comes up or the button is tapped
   const open = useRef(0), pending = useRef(0), trace = useRef<string[]>([]), t0 = useRef(0), restarts = useRef(0);
   const note = (s: string) => { if (WEB && trace.current.length < 150) trace.current.push(`${((Date.now() - t0.current) / 1000).toFixed(2)} ${s}`); };
   const listen = () => {
@@ -177,7 +178,7 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     if (recording.current) return;
     if (WEB && MIC_FATAL.includes(e?.error)) { // speech recognition cannot run on this phone: from now on the sound is recorded
       note(`error ${e?.error} → recording instead`); markRecognitionBroken(); want.current = false;
-      if (held.current) { recording.current = true; setOn(true); rec.start(); } // still held: carry on by recording
+      if (held.current) startRec(); // still held: carry on by recording
       else { setOn(false); setMsg(L("Hold the button and say it again.", "اضغط مطولًا وقلها مرة أخرى.", "بٹن دبا کر رکھیں اور دوبارہ بولیں۔")); }
       return;
     }
@@ -200,13 +201,36 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
       if (!init?.text) return;
       queue.current.push(String(init.text)); pump();
     })();
-    return () => { want.current = false; stopListening(); rec.cancel(); hush(); try { deactivateKeepAwake("measure"); } catch { /* was not on */ } };
+    return () => { want.current = false; stopListening(); offUp.current(); rec.cancel(); hush(); try { deactivateKeepAwake("measure"); } catch { /* was not on */ } };
   }, []);
 
+  const stopRec = () => {
+    if (!recording.current) return;
+    offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false); note("recording stopped");
+    if (Date.now() - recAt.current < 350) { rec.cancel(); setMsg(L("Hold the button while you talk. Let go when done.", "اضغط مطولًا وأنت تتكلم، واترك عند الانتهاء.", "بولتے وقت بٹن دبا کر رکھیں۔ بات ختم ہو تو چھوڑ دیں۔")); return; }
+    setBusy(true);
+    rec.text(lang, [...WORDS, ...subs]).then((tr) => {
+      note(`written: ${tr}`);
+      if (!tr) { setMsg(L("Not heard. Hold the button and say it again.", "لم أسمع. اضغط مطولًا وقلها مرة أخرى.", "سنائی نہیں دیا۔ بٹن دبا کر رکھیں اور دوبارہ بولیں۔")); return; }
+      buf.current = tr; partial.current = ""; flush();
+    }).catch((e) => {
+      note(`hear failed: ${e?.message || e}`);
+      setMsg(String(e?.message) === "mic-denied" ? L("Allow the microphone: hold the button again and tap Allow.", "اسمح بالميكروفون: اضغط مطولًا مرة أخرى واختر السماح.", "مائیک کی اجازت دیں: بٹن دوبارہ دبا کر رکھیں اور Allow دبائیں۔") : L("Could not write it down. Check the internet and say it again, or type it.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى، أو اكتبها.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں، یا لکھ دیں۔"));
+      const nav: any = (globalThis as any).navigator || {}; // written down for the owner, so it can be fixed
+      supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice recording could not be written", body: trace.current.join("\n"), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, error: String(e?.message || e).slice(0, 300) } }).then(() => {}, () => {});
+    }).finally(() => { if (!working.current) setBusy(false); });
+  };
+  const startRec = () => {
+    recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true); note("recording");
+    offUp.current(); offUp.current = onFingerUp(() => stopRec()); // the finger comes up, wherever it is by then
+    const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 90000);
+    rec.start();
+  };
   const pressIn = async () => {
+    if (recording.current) { stopRec(); return; } // a tap while it records (after the phone cut the hold short): done
     held.current = true; pressedAt.current = Date.now(); hush(); setMsg(""); buf.current = ""; partial.current = ""; kept.current = "";
     trace.current = []; t0.current = Date.now(); restarts.current = 0; note("press");
-    if (recordInstead()) { recording.current = true; setOn(true); note("recording"); rec.start(); return; }
+    if (recordInstead()) { startRec(); return; }
     recording.current = false;
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!p.granted) { held.current = false; setMsg(L("Allow the microphone for this app.", "اسمح بالميكروفون لهذا التطبيق.", "اس ایپ کو مائیک کی اجازت دیں۔")); return; }
@@ -216,25 +240,11 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
     if (WEB) { open.current = 0; pending.current = 0; }
     want.current = true; started.current = Date.now(); listen();
   };
-  const pressOut = () => {
+  const pressOut = (e?: any) => {
     const short = Date.now() - pressedAt.current < 350;
+    if (recording.current) { if (isRelease(e)) stopRec(); else { setLoose(true); note(`cut by ${e?.nativeEvent?.type}`); noteCut(e, "measure"); } return; }
+    if (!held.current) return; // a tap that stopped a recording, or the microphone was not allowed
     held.current = false; note("let go");
-    if (recording.current) {
-      recording.current = false; setOn(false);
-      if (short) { rec.cancel(); setMsg(L("Hold the button while you talk. Let go when done.", "اضغط مطولًا وأنت تتكلم، واترك عند الانتهاء.", "بولتے وقت بٹن دبا کر رکھیں۔ بات ختم ہو تو چھوڑ دیں۔")); return; }
-      setBusy(true);
-      rec.text(lang, [...WORDS, ...subs]).then((tr) => {
-        note(`written: ${tr}`);
-        if (!tr) { setMsg(L("Not heard. Hold the button and say it again.", "لم أسمع. اضغط مطولًا وقلها مرة أخرى.", "سنائی نہیں دیا۔ بٹن دبا کر رکھیں اور دوبارہ بولیں۔")); return; }
-        buf.current = tr; partial.current = ""; flush();
-      }).catch((e) => {
-        note(`hear failed: ${e?.message || e}`);
-        setMsg(String(e?.message) === "mic-denied" ? L("Allow the microphone: hold the button again and tap Allow.", "اسمح بالميكروفون: اضغط مطولًا مرة أخرى واختر السماح.", "مائیک کی اجازت دیں: بٹن دوبارہ دبا کر رکھیں اور Allow دبائیں۔") : L("Could not write it down. Check the internet and say it again, or type it.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى، أو اكتبها.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں، یا لکھ دیں۔"));
-        const nav: any = (globalThis as any).navigator || {}; // written down for the owner, so it can be fixed
-        supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice recording could not be written", body: trace.current.join("\n"), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, error: String(e?.message || e).slice(0, 300) } }).then(() => {}, () => {});
-      }).finally(() => { if (!working.current) setBusy(false); });
-      return;
-    }
     if (WEB && !short) setTimeout(() => { // a hold that restarted or failed is written down, so it can be fixed (admin only)
       if (restarts.current < 2 && !trace.current.some((x) => /error|failed/.test(x))) return;
       const nav: any = (globalThis as any).navigator || {};
@@ -278,11 +288,11 @@ export function LiveMeasure({ init, onClose }: { init?: any; onClose: () => void
             : <Field label={L("Subcontractor", "المقاول", "ٹھیکیدار")} value={party} onChange={(v: string) => { setParty(v); now.current.party = v; }} />}
         </Row>
         {!sent ? <Row style={{ alignItems: "center", gap: 12 }}>
-          <Pressable accessibilityRole="button" onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000} style={({ pressed }) => ({ width: 84, height: 84, borderRadius: 42, borderWidth: 5, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
+          <Pressable accessibilityRole="button" onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000} {...({ dataSet: { hold: "1" } } as any)} style={({ pressed }) => ({ ...({ touchAction: "none" } as any), width: 84, height: 84, borderRadius: 42, borderWidth: 5, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
             <Icon name={on ? "stop" : "mic"} size={38} color={on ? c.bad : c.accent} />
           </Pressable>
           <View style={{ flex: 1, gap: 2 }}>
-            <T bold size={17}>{busy ? L("Writing…", "أكتب…", "لکھ رہا ہوں…") : on ? L("Listening… let go when done", "أسمع… اترك عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو چھوڑ دیں") : L("Hold and talk. Let go when done.", "اضغط مطولًا وتكلم، واترك عند الانتهاء", "دبا کر رکھیں اور بولیں۔ چھوڑیں تو رک جائے گا")}</T>
+            <T bold size={17}>{busy ? L("Writing…", "أكتب…", "لکھ رہا ہوں…") : on ? (loose ? L("Listening… tap the button when done", "أسمع… اضغط الزر عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو بٹن دبائیں") : L("Listening… let go when done", "أسمع… اترك عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو چھوڑ دیں")) : L("Hold and talk. Let go when done.", "اضغط مطولًا وتكلم، واترك عند الانتهاء", "دبا کر رکھیں اور بولیں۔ چھوڑیں تو رک جائے گا")}</T>
             {hearing ? <T muted size={15}>{hearing}</T> : <T muted size={13}>{L("\"Ghalat\" removes the last line. \"Bas\" stops.", "\"غلط\" يحذف آخر بند. \"بس\" يوقف.", "«غلط»: آخری لائن ہٹے گی۔ «بس»: رک جائے گا۔")}</T>}
           </View>
         </Row> : null}

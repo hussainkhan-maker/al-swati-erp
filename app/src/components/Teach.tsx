@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
-import { holdRecorder, markRecognitionBroken, MIC_FATAL, recordInstead } from "../lib/recorder";
+import { holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
 import { supabase } from "../lib/supabase";
 import { hush, stopListening } from "../lib/talk";
 import { Btn, Icon, Row, Sheet, T, useColors } from "../ui";
@@ -22,7 +22,23 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
   const [i, setI] = useState(0), [on, setOn] = useState(false), [hearing, setHearing] = useState(""), [msg, setMsg] = useState(""), [done, setDone] = useState(0);
   const held = useRef(false), buf = useRef(""), partial = useRef(""), kept = useRef(""), at = useRef(0), idx = useRef(0); idx.current = i;
   const word = words[i];
-  const rec = useRef(holdRecorder()).current, recording = useRef(false); // iPhone web app from the Home Screen: recorded, written by the server
+  // iPhone web app from the Home Screen: recorded, written by the server. If the phone cuts the hold short, recording goes on
+  // until the finger comes up or the button is tapped.
+  const rec = useRef(holdRecorder()).current, recording = useRef(false), offUp = useRef<() => void>(() => {}), recAt = useRef(0), [loose, setLoose] = useState(false);
+  const stopRec = () => {
+    if (!recording.current) return;
+    offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false);
+    if (Date.now() - recAt.current < 350) { rec.cancel(); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
+    setHearing("…");
+    rec.text(vlang).then((tr) => { if (tr) { buf.current = tr; keep(); } else { setHearing(""); setMsg(L("Not heard. Say it again.", "لم أسمع. قلها مرة أخرى.", "سنائی نہیں دیا۔ دوبارہ بولیں۔")); } })
+      .catch(() => { setHearing(""); setMsg(L("Could not write it down. Check the internet and say it again.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں۔")); });
+  };
+  const startRec = () => {
+    recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true);
+    offUp.current(); offUp.current = onFingerUp(() => stopRec());
+    const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 60000);
+    rec.start();
+  };
 
   const start = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true } as any); setOn(true); } catch { /* already listening */ } };
   const keep = async () => {
@@ -46,13 +62,14 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
   useSpeechRecognitionEvent("end", () => { if (recording.current) return; kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 150); return; } setOn(false); keep(); });
   useSpeechRecognitionEvent("error", (e: any) => {
     if (recording.current) return;
-    if (MIC_FATAL.includes(e?.error)) { markRecognitionBroken(); if (held.current) { recording.current = true; setOn(true); rec.start(); } else setOn(false); return; }
+    if (MIC_FATAL.includes(e?.error)) { markRecognitionBroken(); if (held.current) startRec(); else setOn(false); return; }
     kept.current = ""; if (held.current) { setTimeout(() => { if (held.current) start(); }, 300); return; } setOn(false); keep(); });
-  useEffect(() => () => { held.current = false; stopListening(); rec.cancel(); }, []);
+  useEffect(() => () => { held.current = false; stopListening(); offUp.current(); rec.cancel(); }, []);
 
   const pressIn = async () => {
+    if (recording.current) { stopRec(); return; } // a tap while it records: done
     held.current = true; at.current = Date.now(); hush(); setMsg(""); buf.current = ""; partial.current = ""; kept.current = "";
-    if (recordInstead()) { recording.current = true; setOn(true); rec.start(); return; }
+    if (recordInstead()) { startRec(); return; }
     recording.current = false;
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!p.granted) { held.current = false; setMsg(L("Allow the microphone for this app.", "اسمح بالميكروفون لهذا التطبيق.", "اس ایپ کو مائیک کی اجازت دیں۔")); return; }
@@ -60,16 +77,9 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
     stopListening(); await new Promise((r) => setTimeout(r, 150));
     if (held.current) start();
   };
-  const pressOut = () => {
+  const pressOut = (e?: any) => {
     const short = Date.now() - at.current < 350; held.current = false;
-    if (recording.current) {
-      recording.current = false; setOn(false);
-      if (short) { rec.cancel(); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
-      setHearing("…");
-      rec.text(vlang).then((tr) => { if (tr) { buf.current = tr; keep(); } else { setHearing(""); setMsg(L("Not heard. Say it again.", "لم أسمع. قلها مرة أخرى.", "سنائی نہیں دیا۔ دوبارہ بولیں۔")); } })
-        .catch(() => { setHearing(""); setMsg(L("Could not write it down. Check the internet and say it again.", "لم أستطع كتابته. تأكد من الإنترنت وقلها مرة أخرى.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور دوبارہ بولیں۔")); });
-      return;
-    }
+    if (recording.current) { if (isRelease(e)) stopRec(); else { setLoose(true); noteCut(e, "teach"); } return; }
     if (short && !buf.current && !partial.current) { stopListening(); setOn(false); setMsg(L("Hold the button while you say the word.", "اضغط مطولًا وأنت تقول الكلمة.", "لفظ بولتے وقت بٹن دبا کر رکھیں۔")); return; }
     try { ExpoSpeechRecognitionModule.stop(); } catch { /* already stopped */ }
     setTimeout(() => { if (!held.current && (buf.current || partial.current)) { setOn(false); keep(); } }, 1500);
@@ -82,10 +92,10 @@ export function TeachSheet({ onClose }: { onClose: () => void }) {
         <View style={{ backgroundColor: "#FFFFFF", borderRadius: 14, borderWidth: 1, borderColor: "#BDBDBD", paddingVertical: 22, paddingHorizontal: 18, alignSelf: "stretch", alignItems: "center" }}>
           <T bold size={40} color="#000000" center>{word}</T>
         </View>
-        <Pressable accessibilityRole="button" onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000} style={({ pressed }) => ({ width: 120, height: 120, borderRadius: 60, borderWidth: 6, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
+        <Pressable accessibilityRole="button" onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000} {...({ dataSet: { hold: "1" } } as any)} style={({ pressed }) => ({ ...({ touchAction: "none" } as any), width: 120, height: 120, borderRadius: 60, borderWidth: 6, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
           <Icon name={on ? "stop" : "mic"} size={50} color={on ? c.bad : c.accent} />
         </Pressable>
-        <T center bold size={17}>{on ? L("Listening… let go when done", "أسمع… اترك عند الانتهاء", "سن رہا ہوں… بول کر چھوڑ دیں") : L("Hold the button and say this word", "اضغط مطولًا وقل هذه الكلمة", "بٹن دبا کر رکھیں اور یہ لفظ بولیں")}</T>
+        <T center bold size={17}>{on ? (loose ? L("Listening… tap the button when done", "أسمع… اضغط الزر عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو بٹن دبائیں") : L("Listening… let go when done", "أسمع… اترك عند الانتهاء", "سن رہا ہوں… بول کر چھوڑ دیں")) : L("Hold the button and say this word", "اضغط مطولًا وقل هذه الكلمة", "بٹن دبا کر رکھیں اور یہ لفظ بولیں")}</T>
         {hearing ? <T center muted size={16}>{hearing}</T> : null}
         {msg ? <T center color={c.good} size={16}>{msg}</T> : null}
         <Row wrap style={{ alignSelf: "stretch", justifyContent: "space-between" }}>

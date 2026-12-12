@@ -39,7 +39,9 @@ if 'rel="manifest"' not in html:
 # iPhone: pressing and holding a button (the hold-to-talk microphone) selected the icon's text after about a second and
 # opened the "Copy" menu, which ended the hold. Buttons never select text or open that menu.
 hold_fix = ('<style id="hold-fix">[role="button"],[role="button"] *{-webkit-user-select:none!important;user-select:none!important;'
-            '-webkit-touch-callout:none!important}[role="button"]{touch-action:manipulation}</style>'
+            '-webkit-touch-callout:none!important}[role="button"]{touch-action:manipulation}'
+            # hold-to-talk buttons: a finger that moves a little while talking must not turn into a scroll (that ended the hold)
+            '[data-hold],[data-hold] *{touch-action:none!important}</style>'
             '<script>(function(){function inBtn(e){var t=e.target;if(t&&t.nodeType!==1)t=t.parentElement;'
             'return !!(t&&t.closest&&t.closest(\'[role="button"]\'));}'
             'document.addEventListener("contextmenu",function(e){if(inBtn(e))e.preventDefault();},true);'

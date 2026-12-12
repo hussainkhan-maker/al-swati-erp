@@ -5,7 +5,7 @@ import { Pressable, View } from "react-native";
 import { useData } from "../lib/data";
 import { speechLang } from "../lib/i18n";
 import { pointFix } from "../lib/measure";
-import { canRecord, holdRecorder, markRecognitionBroken, MIC_FATAL, recordInstead } from "../lib/recorder";
+import { canRecord, holdRecorder, isRelease, markRecognitionBroken, MIC_FATAL, noteCut, onFingerUp, recordInstead } from "../lib/recorder";
 import { hush, isSpeaking, stopListening } from "../lib/talk";
 import { Field, Icon, T, useColors } from "../ui";
 
@@ -13,7 +13,8 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
   const { t, lang, vlang } = useData(); const c = useColors();
   const [on, setOn] = useState(false), [err, setErr] = useState(""), [writing, setWriting] = useState(false);
   // iPhone web app from the Home Screen (no speech recognition there): the sound is recorded and written down by the server.
-  const rec = useRef(holdRecorder()).current, recording = useRef(false);
+  const rec = useRef(holdRecorder()).current, recording = useRef(false), offUp = useRef<() => void>(() => {}), recAt = useRef(0);
+  const [loose, setLoose] = useState(false); // the phone cut the hold short: recording goes on until the finger comes up or the button is tapped
   const boxId = useRef("vbox" + Math.random().toString(36).slice(2, 8)).current;
   const base = useRef(""), kept = useRef(""), starting = useRef(0), held = useRef(false), pressedAt = useRef(0), fire = useRef(false), heard = useRef(false);
   // When he lets go, what he said is acted on at once: no second button to press.
@@ -44,7 +45,7 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
     if (MIC_FATAL.includes(e?.error)) { // speech recognition cannot run on this phone: from now on the sound is recorded instead
       markRecognitionBroken(); setOn(false);
       if (!canRecord()) { held.current = false; setErr(t("voiceKeyboard")); try { (globalThis as any).document?.querySelector(`#${boxId} textarea`)?.focus(); } catch { /* not web */ } return; }
-      if (held.current) { recording.current = true; setOn(true); rec.start(); } // still held: carry on by recording
+      if (held.current) startRec(); // still held: carry on by recording
       else setErr(t("voiceAgain"));
       return;
     }
@@ -54,14 +55,32 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
   });
 
   // The page is closed (cancel, save, back): the microphone is let go, so the next page can use it.
-  useEffect(() => () => { held.current = false; stopListening(); rec.cancel(); }, []);
+  useEffect(() => () => { held.current = false; stopListening(); offUp.current(); rec.cancel(); }, []);
+
+  const startRec = () => {
+    base.current = value ? value + " " : ""; heard.current = false; recording.current = true; recAt.current = Date.now(); setLoose(false); setOn(true);
+    offUp.current(); offUp.current = onFingerUp(() => stopRec()); // the finger comes up, wherever it is by then
+    const at = recAt.current; setTimeout(() => { if (recording.current && recAt.current === at) stopRec(); }, 90000); // never longer than 1.5 minutes
+    rec.start();
+  };
+  const stopRec = () => {
+    if (!recording.current) return;
+    offUp.current(); offUp.current = () => {}; recording.current = false; held.current = false; setLoose(false); setOn(false);
+    if (Date.now() - recAt.current < 350) { rec.cancel(); setErr(t("holdSpeak")); return; }
+    setWriting(true);
+    rec.text(vlang, hints).then((tr) => {
+      if (!tr) { setErr(t("voiceUnclear")); return; }
+      onChange(pointFix((base.current + tr).trim())); heard.current = true; fire.current = true; finish();
+    }).catch((e) => setErr(t(String(e?.message) === "mic-denied" ? "micDenied" : "voiceFailed"))).finally(() => setWriting(false));
+  };
 
   const go = () => { try { ExpoSpeechRecognitionModule.start({ lang: speechLang(vlang), interimResults: true, continuous: true, contextualStrings: hints.slice(0, 100) } as any); setOn(true); } catch { /* already listening */ } };
   // Hold to talk: listening starts when the button is pressed and stops the moment it is let go.
   const pressIn = async () => {
+    if (recording.current) { stopRec(); return; } // a tap while it records (after the phone cut the hold short): done
     held.current = true; pressedAt.current = Date.now(); setErr(""); hush(); // the person wants to speak: the app stops talking at once
     if (writing) { held.current = false; return; } // the last one is still being written down
-    if (recordInstead()) { base.current = value ? value + " " : ""; heard.current = false; recording.current = true; setOn(true); rec.start(); return; }
+    if (recordInstead()) { startRec(); return; }
     recording.current = false;
     const p = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
     if (!p.granted) { held.current = false; setErr(t("micDenied")); return; }
@@ -71,20 +90,11 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
     if (!held.current) return;
     heard.current = false; starting.current = Date.now(); go();
   };
-  const pressOut = () => {
+  const pressOut = (e?: any) => {
     const short = Date.now() - pressedAt.current < 350;
-    if (!held.current && !recording.current) return;
+    if (recording.current) { if (isRelease(e)) stopRec(); else { setLoose(true); noteCut(e, "voice"); } return; }
+    if (!held.current) return;
     held.current = false; setOn(false);
-    if (recording.current) {
-      recording.current = false;
-      if (short) { rec.cancel(); setErr(t("holdSpeak")); return; }
-      setWriting(true);
-      rec.text(vlang, hints).then((tr) => {
-        if (!tr) { setErr(t("voiceUnclear")); return; }
-        onChange(pointFix((base.current + tr).trim())); heard.current = true; fire.current = true; finish();
-      }).catch((e) => setErr(t(String(e?.message) === "mic-denied" ? "micDenied" : "voiceFailed"))).finally(() => setWriting(false));
-      return;
-    }
     if (short) { stopListening(); setErr(t("holdSpeak")); return; }
     fire.current = true;
     try { ExpoSpeechRecognitionModule.stop(); } catch { /* already stopped */ }
@@ -93,11 +103,11 @@ export function Voice({ value, onChange, hints = [], placeholder, onDone }: { va
 
   return (
     <View style={{ gap: 10, alignItems: "stretch" }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t("tapSpeak")} onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000}
-        style={({ pressed }) => ({ alignSelf: "center", width: 132, height: 132, borderRadius: 66, borderWidth: 6, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("tapSpeak")} onPressIn={pressIn} onPressOut={pressOut} delayLongPress={100000} {...({ dataSet: { hold: "1" } } as any)}
+        style={({ pressed }) => ({ ...({ touchAction: "none" } as any), alignSelf: "center", width: 132, height: 132, borderRadius: 66, borderWidth: 6, borderColor: on ? c.bad : c.accent, backgroundColor: on ? c.badSoft : c.surface, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.8 : 1 })}>
         <Icon name={on ? "stop" : "mic"} size={54} color={on ? c.bad : c.accent} />
       </Pressable>
-      <T center bold size={18}>{on ? t("listening") : writing ? t("voiceWriting") : t("tapSpeak")}</T>
+      <T center bold size={18}>{on ? t(loose ? "tapToStop" : "listening") : writing ? t("voiceWriting") : t("tapSpeak")}</T>
       {err ? <T center color={c.warn}>{err}</T> : null}
       <View nativeID={boxId}><Field label={t("orType")} value={value} onChange={onChange} multiline placeholder={placeholder} /></View>
     </View>

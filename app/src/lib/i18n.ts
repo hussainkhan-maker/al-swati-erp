@@ -51,6 +51,7 @@ const D: Record<string, [string, string, string]> = {
   listening: ["Listening… let go when done", "أسمعك… اترك عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو چھوڑ دیں"],
   orType: ["or type here", "أو اكتب هنا", "یا یہاں لکھیں"],
   voiceUnclear: ["Voice was not clear. Please type it, or speak again closer to the phone.", "الصوت غير واضح. اكتب أو تكلم قرب الجوال.", "آواز صاف نہیں۔ لکھ دیں یا فون کے قریب دوبارہ بولیں۔"],
+  tapToStop: ["Listening… tap the button when done", "أسمعك… اضغط الزر عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو بٹن دبائیں"],
   voiceWriting: ["Writing it down…", "أكتب ما قلته…", "لکھ رہا ہوں…"],
   micDenied: ["The microphone is not allowed. Hold the button again and tap Allow when the phone asks.", "الميكروفون غير مسموح. اضغط مطولًا مرة أخرى واختر السماح عندما يسأل الجوال.", "مائیک کی اجازت نہیں۔ بٹن دوبارہ دبا کر رکھیں اور فون پوچھے تو Allow دبائیں۔"],
   voiceFailed: ["Could not write it down. Check the internet and hold the button again, or type it.", "لم أستطع كتابته. تأكد من الإنترنت واضغط مطولًا مرة أخرى، أو اكتبه.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور بٹن دوبارہ دبا کر رکھیں، یا لکھ دیں۔"],
