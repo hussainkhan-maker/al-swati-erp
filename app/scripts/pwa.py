@@ -36,5 +36,15 @@ tags = (f'<link rel="manifest" href="{base}manifest.json"><link rel="apple-touch
         '<meta name="apple-mobile-web-app-title" content="AL-Swati"><meta name="apple-mobile-web-app-status-bar-style" content="default">')
 if 'rel="manifest"' not in html:
     html = html.replace("</head>", tags + "</head>", 1)
+# iPhone: pressing and holding a button (the hold-to-talk microphone) selected the icon's text after about a second and
+# opened the "Copy" menu, which ended the hold. Buttons never select text or open that menu.
+hold_fix = ('<style id="hold-fix">[role="button"],[role="button"] *{-webkit-user-select:none!important;user-select:none!important;'
+            '-webkit-touch-callout:none!important}[role="button"]{touch-action:manipulation}</style>'
+            '<script>(function(){function inBtn(e){var t=e.target;if(t&&t.nodeType!==1)t=t.parentElement;'
+            'return !!(t&&t.closest&&t.closest(\'[role="button"]\'));}'
+            'document.addEventListener("contextmenu",function(e){if(inBtn(e))e.preventDefault();},true);'
+            'document.addEventListener("selectstart",function(e){if(inBtn(e))e.preventDefault();},true);})();</script>')
+if 'id="hold-fix"' not in html:
+    html = html.replace("</head>", hold_fix + "</head>", 1)
 page.write_text(html)
 print("web app: manifest, icons and notification worker added")
