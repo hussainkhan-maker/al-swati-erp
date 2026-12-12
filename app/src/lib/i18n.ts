@@ -53,6 +53,7 @@ const D: Record<string, [string, string, string]> = {
   voiceUnclear: ["Voice was not clear. Please type it, or speak again closer to the phone.", "الصوت غير واضح. اكتب أو تكلم قرب الجوال.", "آواز صاف نہیں۔ لکھ دیں یا فون کے قریب دوبارہ بولیں۔"],
   tapToStop: ["Listening… tap the button when done", "أسمعك… اضغط الزر عند الانتهاء", "سن رہا ہوں… بات ختم ہو تو بٹن دبائیں"],
   micReady: ["Microphone is ready. Now hold the button and talk.", "الميكروفون جاهز. الآن اضغط مطولًا وتكلم.", "مائیک تیار ہے۔ اب بٹن دبا کر رکھیں اور بولیں۔"],
+  voiceNoSound: ["No sound was recorded. Hold the button and say it again.", "لم يُسجَّل أي صوت. اضغط مطولًا وقلها مرة أخرى.", "کوئی آواز ریکارڈ نہیں ہوئی۔ بٹن دبا کر رکھیں اور دوبارہ بولیں۔"],
   voiceWriting: ["Writing it down…", "أكتب ما قلته…", "لکھ رہا ہوں…"],
   micDenied: ["The microphone is not allowed. Hold the button again and tap Allow when the phone asks.", "الميكروفون غير مسموح. اضغط مطولًا مرة أخرى واختر السماح عندما يسأل الجوال.", "مائیک کی اجازت نہیں۔ بٹن دوبارہ دبا کر رکھیں اور فون پوچھے تو Allow دبائیں۔"],
   voiceFailed: ["Could not write it down. Check the internet and hold the button again, or type it.", "لم أستطع كتابته. تأكد من الإنترنت واضغط مطولًا مرة أخرى، أو اكتبه.", "لکھا نہیں جا سکا۔ انٹرنیٹ دیکھیں اور بٹن دوبارہ دبا کر رکھیں، یا لکھ دیں۔"],

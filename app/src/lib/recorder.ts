@@ -24,49 +24,43 @@ export function markRecognitionBroken() { broken = true; try { G.localStorage?.s
 
 function release(s: any) { try { s?.getTracks?.().forEach((t: any) => t.stop()); } catch { /* already stopped */ } } // the iPhone's orange microphone dot goes off
 
-// The microphone is opened once and kept ready while he works (2 minutes after the last use, and never while the app is in
-// the background). On an iPhone Home Screen app, opening it can bring up "Allow microphone?": that popup took the finger
-// off the button, so the first hold recorded nothing ("Voice was not clear"). Now that first press only gets the
-// microphone ready, he is told so, and every hold after it starts recording at once.
-let warm: any = null, idle: any = 0;
-function releaseWarm() { clearTimeout(idle); idle = 0; if (!rec) { release(warm); warm = null; } }
-function keepWarm() { clearTimeout(idle); idle = setTimeout(releaseWarm, 120000); }
-try { G.document?.addEventListener?.("visibilitychange", () => { if (G.document.visibilityState === "hidden") { cancelRecording(); releaseWarm(); } }); } catch { /* not web */ }
-const isLive = (s: any) => !!s?.active && (s.getAudioTracks?.() || []).some((t: any) => t.readyState === "live");
-async function micStream(): Promise<{ s: any; asked: boolean }> {
-  if (isLive(warm)) return { s: warm, asked: false };
-  release(warm); warm = null;
-  let blurred = false; const onBlur = () => { blurred = true; }; G.addEventListener?.("blur", onBlur);
-  const t = Date.now();
-  try { warm = await G.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  finally { G.removeEventListener?.("blur", onBlur); }
-  return { s: warm, asked: blurred || Date.now() - t > 1200 }; // the phone asked first (popup), so the finger is no longer on the button
-}
+// A fresh microphone for every hold, closed again when it ends (keeping one open was tried: on the iPhone it went
+// silent after the "Allow microphone?" popup and every recording came back empty). That popup comes on the first press
+// after the app is opened and takes the finger off the button, so that press only gets the microphone allowed: he is told
+// "Microphone is ready", and from then on each hold starts recording at once (iOS asks only once while the app is open).
+let stream: any = null, info: Record<string, any> = {};
+try { G.document?.addEventListener?.("visibilitychange", () => { if (G.document.visibilityState === "hidden") cancelRecording(); }); } catch { /* not web */ }
+const trackInfo = (s: any) => (s?.getAudioTracks?.() || []).map((t: any) => `${t.readyState}${t.muted ? " muted" : ""}${t.enabled ? "" : " disabled"}`).join(",");
 
 export async function startRecording() {
   cancelRecording(); const my = gen;
-  const { s, asked } = await micStream();
-  if (my !== gen) { keepWarm(); throw new Error("superseded"); } // he let go (or pressed again) while the phone was getting ready
-  if (asked) { keepWarm(); throw new Error("mic-ready"); }
-  clearTimeout(idle);
+  let blurred = false; const onBlur = () => { blurred = true; }; G.addEventListener?.("blur", onBlur);
+  const t = Date.now(); let s: any;
+  try { s = await G.navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  finally { G.removeEventListener?.("blur", onBlur); }
+  if (my !== gen) { release(s); throw new Error("superseded"); } // he let go (or pressed again) while the phone was getting ready
+  if (blurred && Date.now() - t > 400) { release(s); throw new Error("mic-ready"); } // the phone asked "Allow microphone?" (someone tapped Allow): the finger is no longer on the button
   const MR = G.MediaRecorder;
-  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find((t) => { try { return MR.isTypeSupported?.(t); } catch { return false; } });
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"].find((x) => { try { return MR.isTypeSupported?.(x); } catch { return false; } });
   const r = new MR(s, type ? { mimeType: type } : undefined);
-  chunks = []; r.ondataavailable = (e: any) => { if (e.data?.size) chunks.push(e.data); };
-  r.start(); rec = r; startedAt = Date.now();
+  info = { open_ms: Date.now() - t, type: r.mimeType || type || "", track_start: trackInfo(s), parts: 0, errors: "" };
+  chunks = []; r.ondataavailable = (e: any) => { info.parts++; if (e.data?.size) chunks.push(e.data); };
+  r.onerror = (e: any) => { info.errors += String(e?.error?.name || e?.error || e?.name || "error") + " "; };
+  r.start(); rec = r; stream = s; startedAt = Date.now();
 }
 export function cancelRecording() {
-  gen++; const r = rec; rec = null; chunks = [];
+  gen++; const r = rec, s = stream; rec = null; stream = null; chunks = [];
   try { if (r && r.state !== "inactive") { r.ondataavailable = null; r.stop(); } } catch { /* stopped */ }
-  if (warm) keepWarm();
+  release(s);
 }
 function stopRecording(): Promise<{ blob: Blob; ms: number } | null> {
-  const r = rec; rec = null;
-  if (!r) return Promise.resolve(null);
+  const r = rec, s = stream; rec = null; stream = null;
+  if (!r) { release(s); return Promise.resolve(null); }
+  info.track_stop = trackInfo(s); info.state_stop = r.state;
   return new Promise((done) => {
     let over = false;
-    const end = () => { if (over) return; over = true; keepWarm(); const blob = new Blob(chunks, { type: r.mimeType || "audio/mp4" }); chunks = []; done({ blob, ms: Date.now() - startedAt }); };
-    r.onstop = end;
+    const end = () => { if (over) return; over = true; release(s); const blob = new Blob(chunks, { type: r.mimeType || "audio/mp4" }); chunks = []; done({ blob, ms: Date.now() - startedAt }); };
+    r.onstop = () => setTimeout(end, 50); // a last piece of sound can arrive just after "stop"
     try { r.stop(); } catch { end(); }
     setTimeout(end, 3000); // a phone that never reports the stop
   });
@@ -93,7 +87,7 @@ async function asWav(blob: Blob): Promise<{ data: string; mime: string }> {
 }
 
 /** Why a hold gave no text, as a key of the app's texts (i18n): the screen shows it. */
-export const voiceErrKey = (e: any) => { const m = String(e?.message || e); return m === "mic-denied" ? "micDenied" : m === "mic-ready" ? "micReady" : m === "empty" ? "holdSpeak" : "voiceFailed"; };
+export const voiceErrKey = (e: any) => { const m = String(e?.message || e); return m === "mic-denied" ? "micDenied" : m === "mic-ready" ? "micReady" : m === "empty" ? "holdSpeak" : m === "no-sound" ? "voiceNoSound" : "voiceFailed"; };
 
 /** One hold of the button: start() when pressed (resolves to an error code if the recording could not start, e.g.
  *  "mic-ready" when the phone first asked for the microphone), text() when let go (the words said), cancel() to drop it. */
@@ -112,10 +106,11 @@ export function holdRecorder() {
       const t0 = Date.now(); let r: { blob: Blob; ms: number } | null = null;
       const note = (why: string) => { // written down for the owner (admin inbox), so it can be fixed
         const nav = G.navigator || {};
-        supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice: " + why.slice(0, 120), body: why.slice(0, 400), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, seconds: Math.round((Date.now() - t0) / 1000), clip_ms: r?.ms ?? null, bytes: r?.blob.size ?? null } }).then(() => {}, () => {});
+        supabase.from("agent_inbox").insert({ source: "app", kind: "debug", area: "voice", status: "done", title: "Voice: " + why.slice(0, 120), body: why.slice(0, 400), data: { ua: nav.userAgent || "", standalone: nav.standalone ?? null, seconds: Math.round((Date.now() - t0) / 1000), clip_ms: r?.ms ?? null, bytes: r?.blob.size ?? null, ...info } }).then(() => {}, () => {});
       };
       r = await stopRecording();
-      if (!r || r.blob.size < 800 || r.ms < 400) { note("nothing recorded"); throw new Error("empty"); }
+      if (!r || r.ms < 400) throw new Error("empty"); // a tap, not a hold
+      if (r.blob.size < 800) { note("no sound in the recording"); throw new Error("no-sound"); }
       try {
         const { data, mime } = await asWav(r.blob);
         // Normally back in 2-4 seconds; after 30 seconds he is told to say it again instead of waiting.
