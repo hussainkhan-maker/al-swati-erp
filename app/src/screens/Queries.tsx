@@ -6,7 +6,10 @@ import { rfqGates } from "../lib/checks";
 import { useData } from "../lib/data";
 import { signedUrl } from "../lib/files";
 import { day, matchItems, money, num, stamp } from "../lib/fmt";
-import { ai, API_URL, PUBLIC_ANON_KEY, supabase } from "../lib/supabase";
+import * as DocumentPicker from "expo-document-picker";
+import { uploadFile } from "../lib/files";
+import { uid } from "../lib/fmt";
+import { ai, API_URL, PUBLIC_ANON_KEY, supabase, takeoff } from "../lib/supabase";
 import { Btn, Card, Empty, Field, H1, H2, Icon, Pill, Row, Screen, Select, Sheet, T, Table, useColors } from "../ui";
 import { RfiEditor } from "./RFIs";
 import { RequestPrices } from "./Suppliers";
@@ -248,6 +251,7 @@ function QuerySheet({ q, onClose }: { q: any; onClose: () => void }) {
       <Card><T muted size={13}>{q.from_name} {q.from_email ? `<${q.from_email}>` : ""}</T><T numberOfLines={12}>{q.body}</T></Card>
       {LINK_RE.test(q.body || "") && <Btn icon={<Icon name="folder" />} title={links || "Download the linked files (Drive / Dropbox)"} onPress={async () => { setLinks("Downloading…"); try { const r = await ai("attach_links", { inquiry_id: q.id }); setLinks(`${r.added} file(s) added${r.notes?.length ? " · " + r.notes.join(" · ") : ""}`); } catch (e: any) { setLinks(e.message); } }} />}
       {(q.attachments || []).length > 0 && <Card><T bold>Files</T>{q.attachments.map((a: any) => <Btn key={a.path} kind="ghost" title={a.name} onPress={async () => { const u = await signedUrl("inbox", a.path); if (u) Linking.openURL(u); }} />)}</Card>}
+      <Takeoff q={q} />
       <Btn big kind="primary" icon={<Icon name="spark" color={c.accentInk} />} title={r ? "Read again and check" : "Read with AI and check"} busy={busy} onPress={read} />
       {busy && <T muted>Two AI readers are going through the BOQ, drawings and Excel separately. This takes about a minute.</T>}
       {err ? <T color={c.bad}>{err}</T> : null}
@@ -333,6 +337,77 @@ function ReplyBox({ q, gates, rfis }: { q: any; gates: any[]; rfis: string[] }) 
       </>}
       {msg ? <T size={13} color={/Saved/.test(msg) ? c.accent : c.bad}>{msg}</T> : null}
       {sent.map((o: any) => <T key={o.id} size={12} muted>{stamp(o.created_at)} · {o.subject} · {o.status === "Pending" ? "waiting for the Gmail script" : o.status === "Drafted" ? "in Gmail drafts" : `failed: ${o.error || ""}`}</T>)}
+    </Card>
+  );
+}
+
+/** Meters from drawings (owner, 12 Dec 2026): two AI readers measure every clad face of the client's drawings, the server
+ *  does every sum (gross, openings, net, totals per material) and compares them. The owner checks the numbers before a
+ *  quotation is made from them; rates are never filled from here except from his own earlier quotations. */
+function Takeoff({ q }: { q: any }) {
+  const { d, insert, update, reload } = useData(); const c = useColors();
+  const [res, setRes] = useState<any>(q.takeoff || null), [busy, setBusy] = useState(""), [err, setErr] = useState(""), [made, setMade] = useState(""), [all, setAll] = useState(false);
+  useEffect(() => { if (q.takeoff?.at) setRes(q.takeoff); }, [q.takeoff?.at]);
+  const drawings = (q.attachments || []).filter((a: any) => /^image\/|pdf$/i.test(a.type || "")).length + (res?.extra || []).length;
+  const run = async (paths?: { path: string; name: string }[]) => {
+    setBusy("read"); setErr(""); setMade("");
+    try { setRes(await takeoff({ inquiry_id: q.id, paths })); await reload(["inquiries"]); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(""); }
+  };
+  const add = async () => {
+    setErr("");
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, type: ["application/pdf", "image/*"] });
+      if (r.canceled || !r.assets?.[0]) return;
+      const a = r.assets[0], ext = (a.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf";
+      setBusy("upload");
+      const path = `drawings/${q.id}/${uid()}.${ext}`;
+      await uploadFile("documents", path, a.uri, a.mimeType || (ext === "pdf" ? "application/pdf" : "image/jpeg"));
+      await run([{ path, name: a.name }]);
+    } catch (e: any) { setErr(e.message); setBusy(""); }
+  };
+  const toQuote = async () => {
+    const lines = [
+      ...(res.totals || []).filter((t: any) => t.sqm > 0).map((t: any) => ({ desc: `${t.material}: supply/installation of wall and facade cladding, net area measured from the drawings (openings deducted)`, qty: t.sqm, unit: "sqm" })),
+      ...(res.linear || []).filter((l: any) => l.lm > 0).map((l: any) => ({ desc: `${l.what}${l.material ? " · " + l.material : ""}${l.width_m ? ` · ${Math.round(l.width_m * 1000)} mm wide` : ""} (from the drawings)`, qty: l.lm, unit: "lm" })),
+    ];
+    if (!lines.length) { setErr("No quantities to put into a quotation."); return; }
+    try { await quoteFromQuery({ ...q, reading: { ...(q.reading || {}), a: { ...(q.reading?.a || {}), lines } } }, d, insert, update, priceHint); setMade("Quotation made from the drawing meters. Open Quotations to add the rates."); }
+    catch (e: any) { setErr(e.message); }
+  };
+  const els = (res?.elements || []) as any[];
+  return (
+    <Card style={{ gap: 8 }}>
+      <Row><Icon name="ruler" color={c.accent} /><View style={{ flex: 1 }}><T bold>Meters from drawings</T>
+        <T size={13} muted>Two AI readers measure every clad face of the drawings separately; the app adds up, deducts the openings and compares the two.</T></View></Row>
+      <Row wrap>
+        {drawings > 0 ? <Btn kind="primary" icon={<Icon name="spark" color={c.accentInk} />} title={res ? "Measure again" : "Measure from drawings"} busy={busy === "read"} disabled={!!busy} onPress={() => run()} /> : null}
+        <Btn icon={<Icon name="folder" />} title="Add a drawing (PDF or photo)" busy={busy === "upload"} disabled={!!busy} onPress={add} />
+      </Row>
+      {busy === "read" ? <T muted size={13}>Measuring… this takes 1 to 2 minutes.</T> : null}
+      {err ? <T color={c.bad}>{err}</T> : null}
+      {res && !busy ? <>
+        <Row wrap>
+          <Pill kind={res.agree ? "good" : "warn"} text={res.agree ? "Both readers agree" : res.check_model ? "Readers differ: check the drawings" : "Only one reader: check the numbers"} />
+          {res.cost_sar ? <Pill text={`AI cost ~${res.cost_sar} SAR`} /> : null}
+          <T size={12} muted>{`${day(res.at)} · ${(res.files || []).length} file(s)`}</T>
+        </Row>
+        <Table cols={["Material", "Net m²", "Running m", "Second reader", "Difference"]} numeric={[1, 2, 3]}
+          rows={(res.totals || []).map((t: any) => { const k = (res.compare || []).find((x: any) => x.material === t.material);
+            const other = k?.unit === "lm" ? k?.check_lm : k?.check_sqm;
+            return [t.material, t.sqm ? money(t.sqm) : "", t.lm ? money(t.lm) : "", other == null ? "—" : `${money(other)}${k?.unit === "lm" ? " m" : ""}`, k?.diff_pct == null ? "—" : `${k.diff_pct}%`]; })} />
+        {res.scale_note ? <T size={12} muted>{`How sizes were read: ${res.scale_note}`}</T> : null}
+        <Btn kind="ghost" title={all ? "Hide the faces" : `Show every face (${els.length})`} onPress={() => setAll(!all)} />
+        {all ? <Table cols={["Drawing / view", "Face", "Material", "Size", "Openings m²", "Net m²", "Sure"]} numeric={[4, 5]}
+          rows={els.map((e: any) => [`${e.sheet}${e.view ? " · " + e.view : ""}`, e.element, e.material, e.area ? `${e.area} m²${e.count > 1 ? " × " + e.count : ""}` : `${e.w ?? "?"} × ${e.h ?? "?"}${e.count > 1 ? " × " + e.count : ""}`, money(e.openings), money(e.net), e.sure])} /> : null}
+        {(res.linear || []).length > 0 && <Table cols={["Running item", "Material", "Width", "m"]} numeric={[3]} rows={res.linear.map((l: any) => [l.what, l.material, l.width_m ? `${Math.round(l.width_m * 1000)} mm` : "", money(l.lm)])} />}
+        {(res.missing || []).length > 0 && <View style={{ gap: 2 }}><T bold color={c.warn}>Not measured</T>{res.missing.map((x: string, i: number) => <T key={i} size={13}>• {x}</T>)}</View>}
+        {(res.questions || []).length > 0 && <View style={{ gap: 2 }}><T bold>Questions for the consultant</T>{res.questions.map((x: string, i: number) => <T key={i} size={13}>• {x}</T>)}</View>}
+        {(res.skipped || []).length > 0 && <T size={12} color={c.warn}>{`Not read: ${res.skipped.join(", ")}`}</T>}
+        {!q.quote_id && (res.totals || []).some((t: any) => t.sqm > 0) ? <Btn title="Make quotation from these meters" onPress={toQuote} /> : null}
+        {made ? <T color={c.accent}>{made}</T> : null}
+        <T size={12} muted>AI measuring is close but not perfect: check the totals against the drawings before the quotation goes out.</T>
+      </> : null}
     </Card>
   );
 }
