@@ -392,7 +392,7 @@ function PurchaseSheet({ init, onClose }: { init?: any; onClose: () => void }) {
 function StatementSheet({ init, onClose }: { init?: any; onClose: () => void }) {
   const { t, d, role, lang, profile } = useData(); const c = useColors();
   const kinds = role === "supervisor" ? ["project", "sub"] : role === "engineer" ? ["project"] : ["project", "company", "received", "sub", "expenses", "purchases", "supplier", "material", "vat"];
-  const KL: Record<string, string> = { project: t("wholeProject"), company: "Company (e.g. Hindcco): invoices, payments, loans", received: "Payments I received (dates)", sub: t("subStatement"), expenses: "Small expenses only", purchases: "Material purchases (VAT, invoice)", supplier: t("supplier"), material: t("material"), vat: t("vat") };
+  const KL: Record<string, string> = { project: t("wholeProject"), company: t("stCompany"), received: t("stReceived"), sub: t("subStatement"), expenses: t("stExpenses"), purchases: t("stPurchases"), supplier: t("supplier"), material: t("material"), vat: t("vat") };
   const [kind, setKind] = useState(kinds.includes(init?.kind) ? init.kind : "project");
   const [target, setTarget] = useState(init?.target || "");
   const [pid, setPid] = useState(init?.project_id || "");

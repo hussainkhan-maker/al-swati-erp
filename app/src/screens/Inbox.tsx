@@ -83,7 +83,7 @@ export default function Inbox({ go }: { go?: (k: string) => void }) {
   };
   const runNow = async (agent: string) => {
     setBusy(agent); setMsg("");
-    try { const r = await brain({ action: "run", agent, force: true }); setMsg(r.error || r.did || "Done"); await reload(["agent_inbox", "preferences"]); }
+    try { const r = await brain({ action: "run", agent, force: true }); setMsg(r.error || "Done"); await reload(["agent_inbox", "preferences"]); }
     catch (e: any) { setMsg(e.message); }
     setBusy("");
   };
@@ -157,7 +157,7 @@ export default function Inbox({ go }: { go?: (k: string) => void }) {
           {([["ideas", "Ideas agent", "3 new ideas every day", state.last_ideas, "New ideas now"], ["ranking", "Ranking agent", "Searches close to page 1, every week", state.last_rank, "Check rankings now"], ["competitor", "Competitor agent", "Who shows for our searches, every week", state.last_comp, "Check competitors now"]] as string[][]).map(([k, name, job, at, btn]) => (
             <Card key={k} style={{ flex: 1, gap: 8 }}>
               <T size={16} bold>{name}</T><T size={13} muted>{job}</T>
-              <T size={13}>{at ? `Last run ${stamp(at)}` : "Has not run yet"}</T>
+              <T size={13}>{at ? `Updated ${stamp(at)}` : "Nothing yet"}</T>
               <Btn title={btn} busy={busy === k} disabled={!!busy && busy !== k} onPress={() => runNow(k)} />
             </Card>))}
         </View>
