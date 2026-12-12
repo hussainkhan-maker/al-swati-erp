@@ -276,13 +276,19 @@ async function pull(admin: Admin) {
   }
 }
 
-// ───────────────────────── weekly backup ─────────────────────────
-// Every table the business runs on, as one compressed file in the private "backups" bucket, plus a copy as an email
-// in the Outlook folder "AL-Swati backups" (kept outside this server). Never the Outlook sign-in token (mail_link).
+// ───────────────────────── daily backup ─────────────────────────
+// Every table the business and the agents' memory run on, as one compressed file in the private "backups" bucket: every
+// day, kept 15 days, and the weekly ones kept 12 weeks. Once a week (and whenever Super-Admin presses "Back up now") a copy
+// also goes as an email to the Outlook folder "AL-Swati backups", outside this server: Supabase's free plan keeps no backups
+// of its own. Never a sign-in token (mail_link, google_link, youtube_link, push_keys, push_subscriptions).
 const BACKUP_TABLES = ["profiles", "projects", "project_members", "subcontractors", "progress", "txns", "company_invoices", "items", "prices", "quotes",
-  "inquiries", "rfis", "suppliers", "supplier_requests", "preferences", "email_outbox", "blog_posts", "outreach_contacts", "agent_reports", "documents"];
+  "inquiries", "rfis", "suppliers", "supplier_requests", "preferences", "email_outbox", "blog_posts", "outreach_contacts", "agent_reports", "documents",
+  // what the agents know and have learned (owner, 13 Dec 2026: it must never be lost)
+  "agent_runs", "agent_tasks", "agent_inbox", "qa_queue", "learning_changes", "seo_actions", "seo_rows", "seo_days", "index_status", "recrawl_queue",
+  "video_ideas", "video_hashtags", "website_projects", "owner_actions", "web_events", "site_visits", "ai_usage", "site_sheets", "locations",
+  "agent_prompts", "recycle_bin"];
 const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
-async function backup(admin: Admin) {
+async function backup(admin: Admin, forceMail = false) {
   const at = new Date().toISOString(), tables: Record<string, unknown[]> = {};
   let rows = 0;
   for (const t of BACKUP_TABLES) {
@@ -300,27 +306,40 @@ async function backup(admin: Admin) {
   const path = `al-swati-backup-${at.slice(0, 10)}-${at.slice(11, 16).replace(":", "")}.json.gz`;
   const { error } = await admin.storage.from("backups").upload(path, gz, { contentType: "application/gzip", upsert: true });
   if (error) throw new Error("Backup file: " + error.message);
-  let outlook = false;
-  const L = await link(admin);
-  if (L?.refresh_token && gz.length < 2_800_000) {
-    try {
-      const token = await access(admin, L);
-      let folder = (await graph(token, `/me/mailFolders?$filter=${encodeURIComponent("displayName eq 'AL-Swati backups'")}&$select=id`))?.value?.[0]?.id;
-      if (!folder) folder = (await graph(token, "/me/mailFolders", { method: "POST", body: JSON.stringify({ displayName: "AL-Swati backups" }) }))?.id;
-      await graph(token, `/me/mailFolders/${encodeURIComponent(folder)}/messages`, { method: "POST", body: JSON.stringify({
-        subject: `AL-Swati ERP backup ${at.slice(0, 10)} (${rows} rows)`,
-        body: { contentType: "Text", content: `Weekly copy of all AL-Swati ERP data, made by the app on ${at.slice(0, 16).replace("T", " ")} UTC.\nKeep this email; it is not sent to anyone. If data is ever lost, this file brings it back.` },
-        attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: path, contentType: "application/gzip", contentBytes: b64(gz) }] }) });
-      outlook = true;
-    } catch (e) { console.error("Outlook backup copy failed:", e); }
-  }
   const { data: pref } = await admin.from("preferences").select("value").eq("key", "backups").maybeSingle();
   const before = (((pref?.value as any)?.list) || []) as any[];
-  const list = [{ at, path, rows, size: gz.length, outlook }, ...before].slice(0, 12);
-  await admin.from("preferences").upsert({ key: "backups", value: { list }, updated_at: at });
-  const drop = before.slice(11).map((x) => x.path).filter(Boolean);
+  // The Outlook copy: once a week, or whenever Super-Admin asks.
+  const lastMail = before.find((x) => x.outlook)?.at;
+  const mailDue = forceMail || !lastMail || Date.now() - Date.parse(lastMail) >= 7 * 864e5 - 30 * 60000;
+  let outlook = false, outlook_note = "";
+  if (mailDue) {
+    const L = await link(admin);
+    if (!L?.refresh_token) outlook_note = "Outlook is not connected";
+    else if (gz.length >= 2_800_000) outlook_note = "file too big for an email";
+    else {
+      try {
+        const token = await access(admin, L);
+        let folder = (await graph(token, `/me/mailFolders?$filter=${encodeURIComponent("displayName eq 'AL-Swati backups'")}&$select=id`))?.value?.[0]?.id;
+        if (!folder) folder = (await graph(token, "/me/mailFolders", { method: "POST", body: JSON.stringify({ displayName: "AL-Swati backups" }) }))?.id;
+        await graph(token, `/me/mailFolders/${encodeURIComponent(folder)}/messages`, { method: "POST", body: JSON.stringify({
+          subject: `AL-Swati backup ${at.slice(0, 10)} (${rows} rows)`,
+          body: { contentType: "Text", content: `Weekly copy of all AL-Swati data (ERP, website posts and everything the agents have learned), made on ${at.slice(0, 16).replace("T", " ")} UTC.\nKeep this email; it is not sent to anyone. If data is ever lost, this file brings it back.` },
+          attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: path, contentType: "application/gzip", contentBytes: b64(gz) }] }) });
+        outlook = true;
+      } catch (e) { outlook_note = String((e as Error).message).slice(0, 200); console.error("Outlook backup copy failed:", e); }
+    }
+  }
+  // Keep every file of the last 15 days and the 12 newest weekly (Outlook) ones; remove the rest from storage.
+  const keep: any[] = [], drop: string[] = [];
+  let weekly = 0;
+  for (const x of [{ at, path, rows, size: gz.length, outlook, ...(outlook_note ? { outlook_note } : {}) }, ...before]) {
+    const weeklyKeep = !!x.outlook && weekly < 12;
+    if (weeklyKeep) weekly++;
+    if (weeklyKeep || Date.now() - Date.parse(x.at) < 15 * 864e5) keep.push(x); else if (x.path) drop.push(x.path);
+  }
+  await admin.from("preferences").upsert({ key: "backups", value: { list: keep }, updated_at: at });
   if (drop.length) await admin.storage.from("backups").remove(drop);
-  return { done: true, at, rows, outlook, size: gz.length };
+  return { done: true, at, rows, outlook, outlook_note: outlook_note || undefined, size: gz.length };
 }
 
 /** Only an active Super-Admin may link or unlink the mailbox. */
@@ -346,13 +365,14 @@ Deno.serve(async (req) => {
       if (L?.last_pull && Date.now() - Date.parse(L.last_pull) < 60000 && !(await isAdmin(admin, req))) return json({ linked: !!L?.refresh_token, skipped: "checked less than a minute ago" });
       return json(await pull(admin));
     }
-    // Weekly backup: the 30-minute timer asks every time, but it only runs when the last one is 7 days old. Super-Admin can run it any time.
+    // Daily backup: the daily timer (and the Watchdog) may ask with the public key; it only runs when the last one is 23 hours old.
+    // Super-Admin can run it any time, and his copy always goes to Outlook too.
     if (p.action === "backup") {
       const boss = await isAdmin(admin, req);
       const { data: pref } = await admin.from("preferences").select("value").eq("key", "backups").maybeSingle();
       const last = ((pref?.value as any)?.list || [])[0]?.at;
-      if (!boss && last && Date.now() - Date.parse(last) < 7 * 864e5 - 30 * 60000) return json({ skipped: "last backup " + last });
-      return json(await backup(admin));
+      if (!boss && last && Date.now() - Date.parse(last) < 23 * 3600e3) return json({ skipped: "last backup " + last });
+      return json(await backup(admin, boss));
     }
     if (p.action === "backup_link") {
       if (!(await isAdmin(admin, req))) return json({ error: "Only Super-Admin can download backups." }, 403);

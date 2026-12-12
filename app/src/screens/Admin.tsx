@@ -1009,7 +1009,7 @@ export function Team() {
   );
 }
 
-/** Weekly backup of all data (server side): when the last one was made, a copy in Outlook, download, back up now. */
+/** Daily backup of all data (server side): when the last one was made, the weekly copy in Outlook, download, back up now. */
 function BackupCard() {
   const { d, reload } = useData(); const c = useColors();
   const list = (((d.preferences || []).find((p: any) => p.key === "backups")?.value || {}).list || []) as any[];
@@ -1025,8 +1025,8 @@ function BackupCard() {
   const last = list[0], age = last ? Math.floor((Date.now() - Date.parse(last.at)) / 864e5) : null;
   return (
     <Card>
-      <SectionHead title="Backups" sub="Every week the server saves a copy of all data (projects, money, work, invoices, quotations, queries, suppliers, prices). A copy also goes to your Outlook folder “AL-Swati backups”." />
-      {last ? <T size={14}>Last backup: {stamp(last.at)} ({age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}), {money(last.rows)} rows{last.outlook ? ", copy in Outlook" : ""}.</T> : <T muted>No backup yet. The first one is made within 30 minutes, or press Back up now.</T>}
+      <SectionHead title="Backups" sub="Every day the server saves a copy of all data: projects, money, work, invoices, quotations, queries, suppliers, prices, and everything the agents have learned. Once a week a copy also goes to your Outlook folder “AL-Swati backups”." />
+      {last ? <T size={14}>Last backup: {stamp(last.at)} ({age === 0 ? "today" : `${age} day${age === 1 ? "" : "s"} ago`}), {money(last.rows)} rows{last.outlook ? ", copy in Outlook" : ""}.</T> : <T muted>No backup yet. The first one is made tonight, or press Back up now.</T>}
       {list.slice(0, 5).map((b: any) => (
         <Row key={b.path} style={{ paddingVertical: 6, borderTopWidth: 1, borderColor: c.line, alignItems: "center" }}>
           <View style={{ flex: 1 }}><T size={14}>{stamp(b.at)}</T><T size={12} muted>{money(b.rows)} rows · {Math.max(1, Math.round((b.size || 0) / 1024))} KB{b.outlook ? " · in Outlook" : ""}</T></View>
