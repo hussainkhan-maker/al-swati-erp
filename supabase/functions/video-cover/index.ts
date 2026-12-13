@@ -89,9 +89,16 @@ Deno.serve(async (req) => {
     }
     if (p.action === "cover_claim") {   // videos on YouTube without a cover in storage: the workflow draws the cover again, once
       if (!(await isWorker(req))) return json({ error: "Only the Video workflow of " + REPO }, 403);
-      const { data: rows } = await db.from("video_ideas").update({ thumb_error: REMAKING }).in("status", APPROVED).not("youtube_id", "is", null)
-        .is("thumb_at", null).eq("thumb_error", "no cover picture").not("plan", "is", null).select("id, plan");
-      return json({ covers: (rows || []).slice(0, 4) });
+      // pick 4 first, then claim only those, so a fifth video is never left "being made" for ever
+      const { data: pick, error: pe } = await db.from("video_ideas").select("id").in("status", APPROVED).not("youtube_id", "is", null)
+        .is("thumb_at", null).eq("thumb_error", "no cover picture").not("plan", "is", null).order("updated_at").limit(4);
+      if (pe) throw new Error(pe.message);
+      const ids = (pick || []).map((r: any) => r.id);
+      if (!ids.length) return json({ covers: [] });
+      const { data: rows, error: ue } = await db.from("video_ideas").update({ thumb_error: REMAKING }).in("id", ids)
+        .eq("thumb_error", "no cover picture").select("id, plan");
+      if (ue) throw new Error(ue.message);
+      return json({ covers: rows || [] });
     }
     if (p.action === "cover_done") {   // drawn and uploaded: "thumbs" sets it on YouTube on its next round; a failure is not tried again
       if (!(await isWorker(req))) return json({ error: "Only the Video workflow of " + REPO }, 403);

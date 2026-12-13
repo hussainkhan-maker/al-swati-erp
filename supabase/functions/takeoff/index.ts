@@ -120,7 +120,10 @@ Deno.serve(async (req) => {
       compare, agree: !!C && compare.length > 0 && compare.every((x) => x.ok),
       cost_sar: Math.round(usd * 3.75 * 100) / 100, errors,
     };
-    if (inquiryId) await admin.from("inquiries").update({ takeoff: result }).eq("id", inquiryId);
+    if (inquiryId) {   // the meters cost money to read: never lose them silently
+      const { error: saveErr } = await admin.from("inquiries").update({ takeoff: result }).eq("id", inquiryId);
+      if (saveErr) { errors.push("not saved: " + saveErr.message); return json({ ...result, save_error: saveErr.message }); }
+    }
     return json(result);
   } catch (e) {
     return json({ error: String((e as Error)?.message || e) }, 500);

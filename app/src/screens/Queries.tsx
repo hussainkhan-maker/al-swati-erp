@@ -351,7 +351,7 @@ function Takeoff({ q }: { q: any }) {
   const drawings = (q.attachments || []).filter((a: any) => /^image\/|pdf$/i.test(a.type || "")).length + (res?.extra || []).length;
   const run = async (paths?: { path: string; name: string }[]) => {
     setBusy("read"); setErr(""); setMade("");
-    try { setRes(await takeoff({ inquiry_id: q.id, paths })); await reload(["inquiries"]); }
+    try { const r: any = await takeoff({ inquiry_id: q.id, paths }); setRes(r); if (r?.save_error) setErr(`Measured, but not saved: ${r.save_error}`); await reload(["inquiries"]); }
     catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   };
   const add = async () => {
