@@ -148,7 +148,7 @@ const BUILD = {
     d.T = lineDiv("ar cream", "top:340px;font-size:84px;font-weight:800", `<span class="w">${BRAND.tag}</span>`); d.appendChild(d.T);
     d.LG = el(`<img class="logo" src="logo.png">`); d.appendChild(d.LG); d.SH = el(`<div class="shine"></div>`); d.appendChild(d.SH);
     d.I = [el(`<div class="info ar white" style="top:1330px;font-size:48px;font-weight:700">${BRAND.line}</div>`), el(`<div class="info" style="top:1415px"><span class="pill">${BRAND.pill}</span></div>`),
-      el(`<div class="info ar white" style="top:1520px;font-size:52px;font-weight:700"><i></i>${BRAND.phone}</div>`), el(`<div class="info en" style="top:1600px;font-size:38px;color:var(--gold)">${BRAND.site}</div>`)];
+      el(`<div class="info en" style="top:1520px;font-size:38px;color:var(--gold)">${BRAND.site}</div>`)]; // no phone number in the video picture (QA rule); it stays in the caption and description
     d.I.forEach(e => d.appendChild(e));
   },
 };
