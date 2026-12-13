@@ -33,16 +33,17 @@ Ground rules for every task:
 - Normal values: facade cladding stone 20-30 mm (30-40 mm heavy panels), marble/granite wall cladding usually 20-30 mm, porcelain 9-20 mm; common tile sizes 60x60, 60x120, 80x80, 120x120 cm, stone panels 30x60, 40x80, 60x90 cm; cutting waste 10-15% for normal work, 15-20% for book-match, many cuts or curves, and 15-18% at bid stage when no engineer has checked the drawings.
 - Dry-fix cladding needs anchors and brackets (stainless or hot-dip galvanised steel as the specification says) (count per panel, typically 4 per panel); wet-fix needs adhesive/mortar. Flag missing skirting, risers, steps, sills, coping, cut edges, sealant, mock-up and protection.
 - Plain, professional language. Roman Urdu only where the task asks for it.`;
-let TASK = ""; // which task is running, for the usage log
+// One request's own facts: which task runs (usage log), who asks (daily AI limit) and the owner's rules ("Teach your AI").
+// They are never kept in shared variables: two requests running at the same moment must not see each other's values.
+type Ctx = { task: string; user: string | null; rules: string };
+type AiOpts = { images?: Img[]; model?: string; max?: number; webSearch?: number; fallback?: string };
 const LOG = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-let USER_ID: string | null = null; // who is asking (for the daily AI limit)
-let RULES = ""; // filled per request from preferences "rules" (the owner's feedback, "Teach your AI")
 // Answers come straight away: hidden "thinking" used up the whole token budget and left the page assistant with an empty reply.
 let NO_THINK = true;
-async function claude(prompt: string, opts: { images?: Img[]; model?: string; max?: number; webSearch?: number; fallback?: string } = {}) {
+async function askClaude(ctx: Ctx, prompt: string, opts: AiOpts = {}): Promise<string> {
   const chosen = opts.model ?? MODEL;
   if (chosen.startsWith("gemini")) {
-    if (GEMINI_KEY) { try { return await gemini(prompt, chosen, opts); } catch (e) { console.error("Gemini failed, using Claude:", e); } }
+    if (GEMINI_KEY) { try { return await gemini(ctx, prompt, chosen, opts); } catch (e) { console.error("Gemini failed, using Claude:", e); } }
     opts = { ...opts, model: opts.fallback ?? (opts.model === MODEL_FAST ? "claude-haiku-5-5" : CLAUDE_FALLBACK) }; // fast jobs fall back to the cheap Claude model
   }
   const content: unknown[] = (opts.images ?? []).map((i) => i.media_type === "application/pdf"
@@ -53,21 +54,21 @@ async function claude(prompt: string, opts: { images?: Img[]; model?: string; ma
     method: "POST",
     headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({ model: opts.model ?? MODEL, max_tokens: opts.max ?? 2000, ...(NO_THINK && (opts.model ?? MODEL) !== MODEL_STRONG ? { thinking: { type: "disabled" } } : {}), // careful BOQ reading (strong model) keeps its thinking
-      system: [{ type: "text", text: GUIDE + (RULES ? `\nThe owner's own rules (always follow):\n${RULES}` : ""), cache_control: { type: "ephemeral" } }],
+      system: [{ type: "text", text: GUIDE + (ctx.rules ? `\nThe owner's own rules (always follow):\n${ctx.rules}` : ""), cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content }],
       ...(opts.webSearch ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: opts.webSearch, user_location: { type: "approximate", country: "SA" } }] } : {}) }),
   });
   // A model that does not accept the thinking switch: send the same request again without it.
-  if (r.status === 400 && NO_THINK && /thinking/i.test(await r.clone().text())) { NO_THINK = false; return claude(prompt, opts); }
+  if (r.status === 400 && NO_THINK && /thinking/i.test(await r.clone().text())) { NO_THINK = false; return askClaude(ctx, prompt, opts); }
   if (!r.ok) throw new Error(`AI ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const j = await r.json();
   // Usage log: every call's tokens are counted per task, so the owner sees where the AI money goes.
-  try { const u = j.usage || {}; await LOG.from("ai_usage").insert({ user_id: USER_ID, task: TASK, model: opts.model ?? MODEL, input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0, files: (opts.images ?? []).length }); } catch { /* never block the answer */ }
+  try { const u = j.usage || {}; await LOG.from("ai_usage").insert({ user_id: ctx.user, task: ctx.task, model: opts.model ?? MODEL, input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0, files: (opts.images ?? []).length }); } catch { /* never block the answer */ }
   return (j.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
 }
 
 // Google Gemini (free tier) with the same company guide and rules; returns plain text like claude().
-async function gemini(prompt: string, model: string, opts: { images?: Img[]; max?: number; webSearch?: number }) {
+async function gemini(ctx: Ctx, prompt: string, model: string, opts: { images?: Img[]; max?: number; webSearch?: number }) {
   const parts: unknown[] = (opts.images ?? []).map((i) => ({ inline_data: { mime_type: i.media_type, data: i.data } }));
   parts.push({ text: prompt });
   // Free Gemini is sometimes busy (503) or rate-limited (429): wait a moment and try again, up to 3 times, before falling back to Claude.
@@ -77,7 +78,7 @@ async function gemini(prompt: string, model: string, opts: { images?: Img[]; max
     method: "POST", signal: AbortSignal.timeout(opts.webSearch || (opts.max ?? 0) > 3000 ? 90000 : 12000), // never let a busy Gemini hold the page (long writing with search gets more time)
     headers: { "x-goog-api-key": GEMINI_KEY, "content-type": "application/json" },
     body: JSON.stringify({
-      system_instruction: { parts: [{ text: GUIDE + (RULES ? "\nThe owner's own rules (always follow):\n" + RULES : "") }] },
+      system_instruction: { parts: [{ text: GUIDE + (ctx.rules ? "\nThe owner's own rules (always follow):\n" + ctx.rules : "") }] },
       contents: [{ role: "user", parts }],
       ...(opts.webSearch ? { tools: [{ google_search: {} }] } : {}), // Google's own search, like Claude's web search
       generationConfig: { maxOutputTokens: Math.max(opts.max ?? 2000, 8192) },
@@ -88,7 +89,7 @@ async function gemini(prompt: string, model: string, opts: { images?: Img[]; max
   }
   if (!r.ok) throw new Error("Gemini " + r.status + ": " + (await r.text()).slice(0, 300));
   const j = await r.json();
-  try { const u = j.usageMetadata || {}; await LOG.from("ai_usage").insert({ user_id: USER_ID, task: TASK, model, input_tokens: u.promptTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), cache_read: u.cachedContentTokenCount || 0, cache_write: 0, files: (opts.images ?? []).length }); } catch { /* never block the answer */ }
+  try { const u = j.usageMetadata || {}; await LOG.from("ai_usage").insert({ user_id: ctx.user, task: ctx.task, model, input_tokens: u.promptTokenCount || 0, output_tokens: (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), cache_read: u.cachedContentTokenCount || 0, cache_write: 0, files: (opts.images ?? []).length }); } catch { /* never block the answer */ }
   const text = (j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("");
   if (!text) throw new Error("Gemini returned no text");
   return text;
@@ -146,8 +147,9 @@ async function imageFrom(admin: ReturnType<typeof createClient>, bucket: string,
 }
 
 /** AI reads one query (two readers: fast and strong) and stores the reading on it. */
-async function readInquiry(admin: any, p: any) {
-  TASK = "rfq";
+async function readInquiry(admin: any, p: any, from: Ctx) {
+  const ctx: Ctx = { ...from, task: "rfq" };
+  const claude = (prompt: string, opts: AiOpts = {}) => askClaude(ctx, prompt, opts);
   const imgs: Img[] = [];
   if (p.inquiry_id) {
     const { data: q } = await admin.from("inquiries").select("body, attachments").eq("id", p.inquiry_id).single();
@@ -199,7 +201,7 @@ function redGate(A: any[], B: any[]) {
 /** Autopilot (runs on the server, app open or not): reads new queries and turns clean ones into draft quotations.
  *  Safe to call any time: it only does work that is waiting, claims each query first so it is never done twice,
  *  and never prices or sends anything. Rates stay for the owner. */
-async function autopilot(admin: any) {
+async function autopilot(admin: any, ctx: Ctx) {
   const out = { read: 0, quoted: 0 };
   const { data: news } = await admin.from("inquiries").select("id").eq("status", "New").is("reading", null).order("created_at").limit(1);
   // One query per call (two AI readers run side by side), so the call stays well inside the time limit.
@@ -207,7 +209,7 @@ async function autopilot(admin: any) {
     const { data: claim } = await admin.from("inquiries").update({ status: "Under Review" }).eq("id", q.id).eq("status", "New").is("reading", null).select("id");
     if (!claim?.length) return;
     // On failure the query goes back to New with the error kept, so the owner sees it and presses "Read with AI" (never retried by itself).
-    try { await readInquiry(admin, { inquiry_id: q.id }); out.read++; } catch (e) { await admin.from("inquiries").update({ status: "New", reading: { error: String((e as Error).message || e).slice(0, 300) } }).eq("id", q.id); }
+    try { await readInquiry(admin, { inquiry_id: q.id }, ctx); out.read++; } catch (e) { await admin.from("inquiries").update({ status: "New", reading: { error: String((e as Error).message || e).slice(0, 300) } }).eq("id", q.id); }
   }));
   const { data: ready } = await admin.from("inquiries").select("id, ref, subject, from_name, reading").not("reading", "is", null).is("quote_id", null).in("status", ["New", "Under Review"]).limit(5);
   for (const q of ready || []) {
@@ -232,7 +234,7 @@ Deno.serve(async (req) => {
   const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.task === "autopilot") { TASK = "autopilot"; return json(await autopilot(createClient(URL_, SERVICE))); }
+    if (body.task === "autopilot") return json(await autopilot(createClient(URL_, SERVICE), { task: "autopilot", user: null, rules: "" }));
     const auth = req.headers.get("Authorization") ?? "";
     const user = createClient(URL_, ANON, { global: { headers: { Authorization: auth } } });
     const { data: u } = await user.auth.getUser();
@@ -262,15 +264,16 @@ Deno.serve(async (req) => {
     if (prof.must_change) return json({ error: "Choose your own password first." }, 403);
     const role = prof.role as string;
     const { task, ...p } = body;
-    TASK = String(task || ""); USER_ID = u.user.id;
+    // This request's own context and its own claude(): nothing here is shared with another request.
+    const ctx: Ctx = { task: String(task || ""), user: u.user.id, rules: "" };
+    const claude = (prompt: string, opts: AiOpts = {}) => askClaude(ctx, prompt, opts);
     // Daily AI limit for everyone except Super-Admin (stops a lost phone or a bad actor running up the AI bill).
     if (role !== "admin") {
       const { count } = await admin.from("ai_usage").select("id", { count: "exact", head: true }).eq("user_id", u.user.id).gte("at", new Date(Date.now() - 864e5).toISOString());
       if ((count ?? 0) >= 150) return json({ error: "Today's AI limit is reached. It opens again tomorrow, or ask Super-Admin." }, 429);
     }
     // The owner's private pricing rules ("Teach your AI") go only into Super-Admin and Abu requests, never to site staff.
-    RULES = "";
-    if (role === "admin" || role === "abu") { try { const { data: rl } = await admin.from("preferences").select("value").eq("key", "rules").maybeSingle(); RULES = ((rl?.value as any)?.list || []).slice(-30).map((r: any) => `- ${r.action_for_agents || r.observed_rule}`).join("\n"); } catch { RULES = ""; } }
+    if (role === "admin" || role === "abu") { try { const { data: rl } = await admin.from("preferences").select("value").eq("key", "rules").maybeSingle(); ctx.rules = ((rl?.value as any)?.list || []).slice(-30).map((r: any) => `- ${r.action_for_agents || r.observed_rule}`).join("\n"); } catch { ctx.rules = ""; } }
 
     if (task === "parse") {
       const lang = LANG[p.lang] ?? "Urdu";
@@ -318,7 +321,7 @@ Digits 0-9. Read EVERY line: the same stone or tile often appears 2-4 times with
 
     if (task === "rfq") {
       if (role !== "admin") return json({ error: "Only Super-Admin" }, 403);
-      return json(await readInquiry(admin, p));
+      return json(await readInquiry(admin, p, ctx));
     }
 
     if (task === "supplier_msg") {
