@@ -358,32 +358,84 @@ async function reviews(s: any, items: Item[]) {
 
 // ───────── Videos (TikTok, YouTube Shorts, Instagram Reels): ideas with script and captions; the owner posts them himself ─────────
 const MIN_VIDEO_IDEAS = 4;
+// Fixer 13 Dec 2026 (manager's ticket 9c448e5a): the two weekly ideas of 12 Dec broke the Company claims (stainless-only Up-Down
+// angles, a "certified" warranty, aluminium rails), had English keywords, invented hashtags and were both fixing-system topics.
+// The prompt now carries the handbook blocks word for word, and every idea is checked in code before it is saved.
+const SERIES: Record<string, { ar: string; en: string; what: string }> = {
+  A: { ar: "كيف ينركّب؟", en: "How it's fixed", what: "one fixing system explained (at most 1 in every 4 videos)" },
+  B: { ar: "غلطة شائعة", en: "Common mistake", what: "a common mistake and the right way" },
+  C: { ar: "قبل ما تستلم", en: "Before you accept", what: "what to check or ask, care" },
+  D: { ar: "اختار حجرك", en: "Pick your stone", what: "stone and colour choice" },
+  E: { ar: "صح ولا خطأ؟", en: "True or false?", what: "a common belief and the true answer" },
+};
+/** Words the Company claims forbid in a video idea (the idea is dropped, never "corrected" with another claim). */
+const BANNED: RegExp[] = [
+  /ضمان|warrant|guarantee/i,                                   // warranty: the exact wording is for pages, not for generated videos
+  /certif|approved by|accredit|licen[cs]|registered|معتمد|مرخص|موثق|شهادة/i,
+  /\b30\s*(years|سنة|عام)|founded|established|تأسس/i,
+  /\b(304|316)\b|\b\d+\s*(mm|ملم|مم)\s*(anchor|bolt|انكر|برغي)/i,
+  /alumin(i)?um|سكك|سكة|ألومنيوم|ألمنيوم|الومنيوم|المنيوم/i,
+  /\b05\d{8}\b|\b0\s?5\d(\s?\d){7}\b/,                    // a phone number not written as +966 51 182 6313
+  /تكسي|مكسو|السواطي/,
+  /الأفضل|رقم 1|الأرخص|لا مثيل/,
+];
+const ARABIC = /[؀-ۿ]/;
 async function videoIdeas(n: number, source: "weekly" | "manual", s: any): Promise<number> {
   const { price_table, ...p } = await profile(); // prices change: never in a video
-  const { data: old } = await db.from("video_ideas").select("title_en, keyword").order("created_at", { ascending: false }).limit(40);
+  const { data: hb } = await db.from("preferences").select("value").eq("key", "agents_handbook").maybeSingle();
+  const t = String((hb?.value as any)?.text || "");
+  const block = (h: string) => { const i = t.indexOf("\n## " + h); if (i < 0) return ""; const j = t.indexOf("\n## ", i + 4); return t.slice(i + 1, j < 0 ? undefined : j).trim(); };
+  const rules = ["Company claims", "Engineering wording", "Videos (owner's decision", "Videos: five series", "Search words, titles and hashtags"].map(block).filter(Boolean).join("\n\n");
+  if (!rules.includes("Company claims")) throw new Error("handbook not readable: no video ideas without the Company claims");
+  const { data: tags } = await db.from("video_hashtags").select("tag, grp").in("status", ["active", "test"]);
+  const bank = new Set((tags || []).map((x: any) => String(x.tag).trim()));
+  if (!bank.size) throw new Error("hashtag bank is empty: no video ideas");
+  const { data: cases } = await db.from("blog_posts").select("title, meta_description").eq("status", "Published").eq("lang", "en").not("area", "is", null).filter("area->>type", "eq", "case").limit(20);
+  const { data: old } = await db.from("video_ideas").select("title_en, keyword, why, plan, status").neq("status", "skipped").order("created_at", { ascending: false }).limit(40);
+  const seriesOf = (o: any) => { const w = String(o?.why || ""), m = w.match(/^Series ([A-E])\b/); if (m) return m[1];
+    const ar = String(o?.plan?.series?.ar || ""); return Object.keys(SERIES).find((k) => ar && SERIES[k].ar === ar) || ""; };
+  const recent = (old || []).slice(0, 3).map(seriesOf);
+  const allowed = Object.keys(SERIES).filter((k) => !recent.slice(0, 2).includes(k) && !(k === "A" && recent.includes("A")));
+  const searches = (s?.summary?.striking || []).filter((x: any) => ARABIC.test(String(x?.q || "")));
   const out = asJson(await write("video_ideas", `${AR_WORDS}
-Plan ${n} short vertical videos (TikTok, YouTube Shorts, Instagram Reels; 20-40 seconds each) for this company.
-Company facts (the ONLY facts you may state; never invent projects, clients, numbers, prices, awards or guarantees): ${JSON.stringify(p).slice(0, 3000)}
-What people search on Google (close to page 1): ${JSON.stringify(s?.summary?.striking || []).slice(0, 1500)}
+Plan ${n} short vertical video ideas for this company. These rules from the owner's handbook beat everything else, word for word:
+${rules}
+
+Company facts (the ONLY facts you may state; never invent projects, clients, numbers, prices, awards or guarantees): ${JSON.stringify(p).slice(0, 2500)}
+Ideas come from the company's published case studies (one real lesson each; never show or name the project, its client or developer): ${JSON.stringify(cases || []).slice(0, 2500)}
+Arabic searches people in Saudi Arabia type on Google (close to page 1): ${JSON.stringify(searches).slice(0, 1200)}
 Videos already planned or made (do not repeat them): ${JSON.stringify((old || []).map((o: any) => o.title_en)).slice(0, 1500)}
-Informative videos only for now: each one explains how something works, why, or what to check. No sales lines (never "your villa deserves stone", offers or "call us now"); the company name comes only on the end card.
-Kinds: mostly "3d" = made automatically from AI pictures and short clips of modern Riyadh villas and buildings (Al Malqa, Al Narjis style: clean modern villas, steel-structure buildings) with stone going up: ONE fixing system step by step, or a facade going up panel by panel; and "tips" = practical advice for villa owners in Riyadh (choosing the stone, heat, white stains, maintenance, what a quote must include), also made from AI pictures. "site" = filmed with a phone on a real AL-Swati site: at most one in four ideas.
-The fixing systems, exactly as the company installs them (one system per video, never mixed): Up-Down angle brackets = angles bolted to the wall with anchors engage kerfs (grooves) cut in the top and bottom edges of each panel; PEN (pin) fixing = pins set into the panel edges, all hardware hidden; C-Channel = vertical steel channels on wall brackets; the stone brackets bolt to them; kerf rail system = the blade of a horizontal rail slides into a groove along the panel top and bottom edges; undercut anchors = a stainless-steel anchor expands in a hole drilled in the panel back (not through it) and hangs on horizontal aluminium rails. Brackets in stainless or hot-dip galvanised steel according to the project specification. Natural stone typically 30 mm; marble and granite often 20 mm. No mortar behind the stone.
-Arabic names to use: زوايا Up-Down، تثبيت PEN بالمسامير، مجاري C-Channel الرأسية (never السكك الحديدية, which means railways)، نظام Kerf (مجرى في حافة اللوح)، مراسي Undercut، انكر في الجدار، تركيب حجر ميكانيكي، ثقوب (not خرام).
-The only guarantee you may mention is the company's 5-year written workmanship warranty attested by the Chamber of Commerce, issued by the contracting company; never "lifetime", "forever" or other promises.
-Each video: a hook in the first 2 seconds that makes a villa owner stop scrolling (a sharp question or a surprising true fact, e.g. why white stains appear on stone, what holds a 30 mm stone panel on a wall), never clickbait; 4-6 scenes; text on screen short (at most 7 words a line) in Saudi spoken Arabic (white Saudi dialect as people in Riyadh talk: ليش، وش، كذا، ورا، ينركّب; not formal فصحى), with English under it; facts only from the company facts and the systems above. Check the Arabic spelling twice. Stay on cladding of facades and walls (stone, marble, granite, porcelain) and mechanical fixing, never flooring or paving.
-Captions: TikTok caption in Arabic first, then one English line, at most 2 emoji, ending with 5-8 hashtags mixing Arabic and English (always #الرياض and #تركيب_حجر); YouTube Shorts title at most 90 characters (Arabic, then " | " and English); YouTube description 3-6 lines (Arabic, then English) with the website and the WhatsApp number from the company facts, ending with #shorts; YouTube tags comma separated.
-"why" and "shots" MUST be in ROMAN URDU (Urdu written in English letters, e.g. "Log Google par 'tarkib hajar mekaniki' search karte hain, ye video unhi ke sawal ka jawab hai"), never English sentences: "why" = one line, which search or which client question this video answers.
-Return JSON only: {"videos":[{"kind":"3d|site|tips","keyword":"","why":"","title_ar":"","title_en":"","hook_ar":"","hook_en":"","scenes":[{"sec":"0-3","visual":"<what we see, in English: a picture an AI can make (modern villa, close-up of the system), with the exact parts>","ar":"","en":""}],"voice_ar":"<voice-over in Saudi Arabic, 40-70 words>","voice_en":"<voice-over in English, 40-70 words>","shots":"<kind site: 4-6 shots to film on site, in Roman Urdu; otherwise empty>","tiktok_caption":"","youtube_title":"","youtube_description":"","youtube_tags":"","hashtags":""}]}`, { max: 7000 }));
-  const rows = (out.videos || []).filter((v: any) => v && (v.title_en || v.title_ar)).slice(0, n).map((v: any) => ({
-    source, status: "idea", kind: ["3d", "site", "tips"].includes(v.kind) ? v.kind : "3d",
-    keyword: clean(v.keyword, 120), why: clean(v.why, 300), title_ar: clean(v.title_ar, 200), title_en: clean(v.title_en, 200),
-    hook_ar: clean(v.hook_ar, 200), hook_en: clean(v.hook_en, 200),
-    scenes: (Array.isArray(v.scenes) ? v.scenes : []).slice(0, 8).map((x: any) => ({ sec: clean(x?.sec, 12), visual: clean(x?.visual, 300), ar: clean(x?.ar, 200), en: clean(x?.en, 200) })),
-    voice_ar: clean(v.voice_ar, 1500), voice_en: clean(v.voice_en, 1500), shots: clean(v.shots, 1500),
-    tiktok_caption: clean(v.tiktok_caption, 2200), youtube_title: clean(v.youtube_title, 100), youtube_description: clean(v.youtube_description, 3000),
-    youtube_tags: clean(v.youtube_tags, 500), hashtags: clean(v.hashtags, 400) }));
-  if (!rows.length) throw new Error("the AI returned no video ideas");
+Series you may use now (each idea a different one): ${allowed.map((k) => `${k} «${SERIES[k].ar}» = ${SERIES[k].what}`).join("; ")}.
+Do not mention any warranty, certificate, approval, steel grade, anchor or bolt size, or prices. The videos are drawn in code (no AI pictures): "visual" says what the drawing shows.
+"keyword" = one exact ARABIC phrase people type into Google (from the searches above when one fits); youtube_title and the first line of tiktok_caption start with it word for word.
+Hashtags: 5-8, ONLY from this bank, copied exactly: ${[...bank].join(" ")}
+Text on screen short (at most 7 words a line) in Saudi spoken Arabic, with English under it. Stay on facades and walls (stone, marble, granite, porcelain), never flooring.
+"why" starts with "Series <letter> «<label>»." then one line in Roman Urdu: which search or client question this video answers.
+Return JSON only: {"videos":[{"series":"A|B|C|D|E","kind":"tips","keyword":"","why":"","title_ar":"","title_en":"","hook_ar":"","hook_en":"","scenes":[{"sec":"0-3","visual":"","ar":"","en":""}],"voice_ar":"<Saudi Arabic, 40-70 words>","voice_en":"<English, 40-70 words>","tiktok_caption":"","youtube_title":"","youtube_description":"","youtube_tags":"","hashtags":""}]}`, { max: 7000 }));
+  const used = new Set<string>(), dropped: string[] = [];
+  const rows = (out.videos || []).filter((v: any) => v && (v.title_en || v.title_ar)).map((v: any) => {
+    const ser = String(v.series || "").trim().toUpperCase();
+    const all = JSON.stringify(v);
+    const why = (m: string) => { dropped.push(`${clean(v.title_en, 60)}: ${m}`); return null; };
+    if (!allowed.includes(ser) || used.has(ser)) return why("series " + (ser || "?") + " not allowed now");
+    const bad = BANNED.find((r) => r.test(all)); if (bad) return why("breaks the Company claims (" + bad.source.slice(0, 30) + ")");
+    if (/stainless|ستانلس|ستانليس/i.test(all) && !/galvan|مجلفن/i.test(all)) return why("stainless-only fixing");
+    if (!ARABIC.test(String(v.keyword || ""))) return why("keyword is not Arabic");
+    const hs = String(v.hashtags || "").split(/\s+/).filter((h) => bank.has(h));
+    if (hs.length < 3) return why("hashtags not from the bank");
+    used.add(ser);
+    return {
+      source, status: "idea", kind: "tips",
+      keyword: clean(v.keyword, 120), why: clean(`Series ${ser} «${SERIES[ser].ar}». ` + String(v.why || "").replace(/^Series [A-E][^.]*\.\s*/, ""), 300),
+      title_ar: clean(v.title_ar, 200), title_en: clean(v.title_en, 200), hook_ar: clean(v.hook_ar, 200), hook_en: clean(v.hook_en, 200),
+      scenes: (Array.isArray(v.scenes) ? v.scenes : []).slice(0, 8).map((x: any) => ({ sec: clean(x?.sec, 12), visual: clean(x?.visual, 300), ar: clean(x?.ar, 200), en: clean(x?.en, 200) })),
+      voice_ar: clean(v.voice_ar, 1500), voice_en: clean(v.voice_en, 1500), shots: "",
+      tiktok_caption: clean(v.tiktok_caption, 2200), youtube_title: clean(v.youtube_title, 100), youtube_description: clean(v.youtube_description, 3000),
+      youtube_tags: clean(v.youtube_tags, 500), hashtags: [...new Set(hs)].slice(0, 8).join(" "),
+    };
+  }).filter(Boolean).slice(0, n);
+  if (dropped.length) s.video_ideas_dropped = { at: new Date().toISOString(), dropped };
+  if (!rows.length) throw new Error("no video idea passed the handbook check" + (dropped.length ? ": " + dropped.join("; ").slice(0, 200) : ""));
   const { error } = await db.from("video_ideas").insert(rows);
   if (error) throw new Error("video_ideas: " + error.message);
   return rows.length;
