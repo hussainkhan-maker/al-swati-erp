@@ -124,4 +124,4 @@ sirf ek line ki file hai jo yahi file GitHub se ek fixed commit par import karti
 
 Deploy ke waqt Supabase ye code function mein copy kar leta hai, is liye live function khud se nahi badalta.
 Function badalna ho to pehle yahan commit karein, phir wahi ek line wali file naye commit ke saath deploy karein.
-Abhi is tarah: seo, ai, blog-media (commit 3695e6c, 26 Nov 2026); video, video-cover (commit 94d2e72, 12 Dec 2026).
+Abhi is tarah: ai, blog-media (commit 3695e6c, 26 Nov 2026); takeoff, video, video-cover, seo (commit 8a1dbcf, 13 Dec 2026).
