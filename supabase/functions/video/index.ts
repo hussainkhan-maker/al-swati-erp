@@ -213,8 +213,28 @@ async function publish(id: string, when: string) {
   }
   try {
     const yid = v.youtube_id || await ytUpload(v, publishAt);
-    await db.from("video_ideas").update({ status: publishAt ? "scheduled" : "posted", youtube_id: yid, youtube_url: link(yid), youtube_error: null,
-      ...(publishAt ? {} : { posted_at: now }), updated_at: new Date().toISOString() }).eq("id", v.id);
+    // QA 13 Dec 2026: if this write failed, the row stayed "approved" without a youtube_id and the 15-minute rule uploaded the
+    // same video again. Save the YouTube id first in its own small write, read every error, try once more, and if it still
+    // fails leave the id in youtube_error so nobody uploads it a second time.
+    const save = async (patch: Record<string, unknown>) => {
+      for (let i = 0; i < 2; i++) {
+        const { error } = await db.from("video_ideas").update(patch).eq("id", v.id);
+        if (!error) return null;
+        if (i === 1) return error.message || "update failed";
+      }
+      return null;
+    };
+    if (!v.youtube_id) {
+      const e1 = await save({ youtube_id: yid, youtube_url: link(yid), updated_at: new Date().toISOString() });
+      if (e1) {
+        const m = ("uploaded to YouTube as " + yid + " but not saved (" + e1 + "): do NOT upload again, set youtube_id = " + yid).slice(0, 500);
+        await db.from("video_ideas").update({ youtube_error: m, updated_at: new Date().toISOString() }).eq("id", v.id);
+        return { ok: false, error: m, publish_at: publishAt || now };
+      }
+    }
+    const e2 = await save({ status: publishAt ? "scheduled" : "posted", youtube_id: yid, youtube_url: link(yid), youtube_error: null,
+      ...(publishAt ? {} : { posted_at: now }), updated_at: new Date().toISOString() });
+    if (e2) return { ok: false, error: "on YouTube as " + yid + ", status not saved: " + e2, publish_at: publishAt || now };
     return { ok: true, youtube_url: link(yid), publish_at: publishAt || now };
   } catch (e) {
     const m = String((e as Error).message).slice(0, 500);

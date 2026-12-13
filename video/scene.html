@@ -506,7 +506,7 @@ window.setupScenes = function (arg) {
   defs();
   DURS = shots.map(s => s.dur);
   // Brand book (13 Dec 2026): plans written for the old brief still name #D4AF37 / #0B0F19 in their code; draw them in the master palette.
-  const brandCode = (c) => ((arg && arg.look) === "brand" && typeof c === "string") ? c.replace(/#D4AF37/gi, "#c9a74a").replace(/#0B0F19/gi, "#1a1a1a").replace(/11\s*,\s*15\s*,\s*25/g, "26,26,26") : c;
+  const brandCode = (c) => ((arg && arg.look) === "brand" && typeof c === "string") ? c.replace(/#D4AF37/gi, "#c9a74a").replace(/#0B0F19/gi, "#1a1a1a").replace(/(rgba?\(\s*)11\s*,\s*15\s*,\s*25(?!\d)/gi, (m, p) => p + "26,26,26") : c;
   LIST = shots.map(s => {
     const b = { ...(s.bg || {}) };
     if (b.code) b.code = brandCode(b.code);
