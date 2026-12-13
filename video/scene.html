@@ -54,7 +54,7 @@ const BACKS = {
   alert:     { studio: ["#100707", "#210e0c", "#2c1310"], glow: "#c0392b" },
   sand:      { studio: ["#1f130b", "#3b2414", "#56341d"], glow: "#e0a46a" },
   fresh:     { studio: ["#051a19", "#0a2d2a", "#0e3c38"], glow: "#36c99b" },
-  brand:     { studio: ["#0B0F19", "#0e1322", "#121a2d"], glow: "#D4AF37", grid: true },   // charcoal, gold, blueprint grid (owner, 9 Dec 2026)
+  brand:     { studio: ["#1a1a1a", "#242424", "#2e2e2e"], glow: "#c9a74a", grid: true },   // Brand book master palette (owner, 13 Dec 2026): charcoal #1a1a1a, cards #242424/#2e2e2e, gold #c9a74a
 };
 let BACK = BACKS.gold;
 /* ---------- the kit ---------- */
@@ -505,8 +505,12 @@ window.setupScenes = function (arg) {
   document.body.style.background = BACK.studio[0];
   defs();
   DURS = shots.map(s => s.dur);
+  // Brand book (13 Dec 2026): plans written for the old brief still name #D4AF37 / #0B0F19 in their code; draw them in the master palette.
+  const brandCode = (c) => ((arg && arg.look) === "brand" && typeof c === "string") ? c.replace(/#D4AF37/gi, "#c9a74a").replace(/#0B0F19/gi, "#1a1a1a").replace(/11\s*,\s*15\s*,\s*25/g, "26,26,26") : c;
   LIST = shots.map(s => {
-    const b = s.bg || {};
+    const b = { ...(s.bg || {}) };
+    if (b.code) b.code = brandCode(b.code);
+    if (b.overlay) b.overlay = brandCode(b.overlay);
     if (b.kind === "clip" && b.overlay) {   // a motion design layer over a filmed or 3D clip; TR(name) = where that part is now
       const fn = new Function("K", "t", "dur", "W", "H", "TR", b.overlay), tr = b.trackData;
       const TR = (t) => (name) => { const a = tr && tr.points && tr.points[name]; if (!a || !a.length) return [540, 1260];
