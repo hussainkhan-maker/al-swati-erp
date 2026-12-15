@@ -12,8 +12,9 @@
 #   "end": "summary"                                   the last shot is its own end card (a summary card): no brand card is added
 #   "series": {"ar": "...", "en": "..."}               a small label at the top of every shot (the series a viewer learns)
 #   "seed": <number>                                   varies the music's key, tempo and melody (default: from the plan)
-# Per shot "voice": {"url": "<mp3>", "lead": 0.3}     the narrator's line for that shot; the shot is made long enough for it,
-#   it starts "lead" seconds into the shot, and the music steps back while it speaks.
+# Per shot "voice": {"url": "<mp3>", "text": "<the exact words>", "lead": 0.3}     the narrator's line for that shot; the shot is made
+#   long enough for it, it starts "lead" seconds into the shot, and the music steps back while it speaks. "text" (the same words sent to
+#   the narrator) is required for a full render since 15 Dec 2026: QA reads the spoken words from the plan and cannot open the mp3.
 # Needs: ffmpeg, numpy, scipy, pillow, playwright (chromium), and the fonts in video/fonts (the workflow downloads them).
 import io, json, os, subprocess, sys, hashlib, urllib.request
 import numpy as np
@@ -257,6 +258,8 @@ class Renderer:
         return self.frame(j, min(self.shot(j).n - 1, int(round((T - self.starts[j]) * FPS))))
 
     def video(self, out, work):
+        mute = [j + 1 for j, s in enumerate(self.shots) if s.get('voice') and s['voice'].get('url') and not str(s['voice'].get('text') or '').strip()]
+        if mute: raise ValueError(f"shot {', '.join(map(str, mute))}: the voice line has no \"text\" (save the exact spoken words in plan.shots[i].voice.text; QA must read them)")
         os.makedirs(work, exist_ok=True); parts = []
         for j, s in enumerate(self.shots):
             sh = self.shot(j); tmp, part = f'{work}/shot_{j}.tmp.mp4', f'{work}/shot_{j}.mp4'
