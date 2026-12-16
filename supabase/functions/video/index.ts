@@ -167,6 +167,9 @@ async function nextSlot(skipId: string) {
   throw new Error("no free slot in the next 60 days");
 }
 const noAngles = (s: string) => s.replace(/[<>]/g, "");
+// Brand book (13 Dec 2026): no exclamation marks in titles. "لا تغسله بالفلاش! الغلط والصح" becomes "لا تغسله بالفلاش، الغلط والصح" (Inspector, 16 Dec 2026).
+const noBang = (s: string) => String(s ?? "").replace(/\s*[!\uFF01]+(?=\s*(\||$))/g, "")
+  .replace(/(\S)?\s*[!\uFF01]+\s*/g, (_m: string, p?: string) => (p ?? "") + (/[\u0600-\u06FF]/.test(p || "") ? "، " : ", ")).trim();
 // The first lines of every YouTube description send viewers to the cost calculator (owner, 7 Dec 2026): people use it when it is in front of them.
 const withCalc = (d: string, id: string) => (/stone-cladding-cost-calculator/.test(d) ? d
   : `احسب تكلفة واجهتك في دقيقة: https://al-swaticontracting.com/ar/stone-cladding-cost-calculator/?src=yt-${String(id).slice(0, 8)}\n\n` + d);
@@ -177,7 +180,7 @@ async function ytUpload(v: any, publishAt: string | null) {
   const tags = String(v.youtube_tags || "").split(",").map((t) => noAngles(t).trim()).filter(Boolean);
   while (tags.join(",").length > 450) tags.pop();
   const meta = {
-    snippet: { title: noAngles(clean(v.youtube_title || v.title_ar || "AL-Swati", 100)), description: noAngles(clean(withCalc(String(v.youtube_description || ""), v.id), 4900)), tags, categoryId: "27", defaultLanguage: "ar", defaultAudioLanguage: "ar" },
+    snippet: { title: noBang(noAngles(clean(v.youtube_title || v.title_ar || "AL-Swati", 100))), description: noAngles(clean(withCalc(String(v.youtube_description || ""), v.id), 4900)), tags, categoryId: "27", defaultLanguage: "ar", defaultAudioLanguage: "ar" },
     status: { privacyStatus: publishAt ? "private" : "public", ...(publishAt ? { publishAt } : {}), selfDeclaredMadeForKids: false, containsSyntheticMedia: true, embeddable: true, license: "youtube" },
   };
   const init = await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {

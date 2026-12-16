@@ -43,6 +43,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const clean = (v: unknown, n: number) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f]/g, "").trim().slice(0, n);
+// Brand book (13 Dec 2026): no exclamation marks in titles. "لا تغسله بالفلاش! الغلط والصح" becomes "لا تغسله بالفلاش، الغلط والصح" (Inspector, 16 Dec 2026).
+const noBang = (s: string) => String(s ?? "").replace(/\s*[!\uFF01]+(?=\s*(\||$))/g, "")
+  .replace(/(\S)?\s*[!\uFF01]+\s*/g, (_m: string, p?: string) => (p ?? "") + (/[\u0600-\u06FF]/.test(p || "") ? "، " : ", ")).trim();
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null);
 
@@ -407,7 +410,7 @@ Arabic searches people in Saudi Arabia type on Google (close to page 1): ${JSON.
 Videos already planned or made (do not repeat them): ${JSON.stringify((old || []).map((o: any) => o.title_en)).slice(0, 1500)}
 Series you may use now (each idea a different one): ${allowed.map((k) => `${k} «${SERIES[k].ar}» = ${SERIES[k].what}`).join("; ")}.
 Do not mention any warranty, certificate, approval, steel grade, anchor or bolt size, or prices. The videos are drawn in code (no AI pictures): "visual" says what the drawing shows.
-"keyword" = one exact ARABIC phrase people type into Google (from the searches above when one fits); youtube_title and the first line of tiktok_caption start with it word for word.
+"keyword" = one exact ARABIC phrase people type into Google (from the searches above when one fits); youtube_title and the first line of tiktok_caption start with it word for word. No exclamation marks (!) in title_ar, title_en or youtube_title (Brand book).
 Hashtags: 5-8, ONLY from this bank, copied exactly: ${[...bank].join(" ")}
 Text on screen short (at most 7 words a line) in Saudi spoken Arabic, with English under it. Stay on facades and walls (stone, marble, granite, porcelain), never flooring.
 "why" starts with "Series <letter> «<label>»." then one line in Roman Urdu: which search or client question this video answers.
@@ -427,10 +430,10 @@ Return JSON only: {"videos":[{"series":"A|B|C|D|E","kind":"tips","keyword":"","w
     return {
       source, status: "idea", kind: "tips",
       keyword: clean(v.keyword, 120), why: clean(`Series ${ser} «${SERIES[ser].ar}». ` + String(v.why || "").replace(/^Series [A-E][^.]*\.\s*/, ""), 300),
-      title_ar: clean(v.title_ar, 200), title_en: clean(v.title_en, 200), hook_ar: clean(v.hook_ar, 200), hook_en: clean(v.hook_en, 200),
+      title_ar: noBang(clean(v.title_ar, 200)), title_en: noBang(clean(v.title_en, 200)), hook_ar: clean(v.hook_ar, 200), hook_en: clean(v.hook_en, 200),
       scenes: (Array.isArray(v.scenes) ? v.scenes : []).slice(0, 8).map((x: any) => ({ sec: clean(x?.sec, 12), visual: clean(x?.visual, 300), ar: clean(x?.ar, 200), en: clean(x?.en, 200) })),
       voice_ar: clean(v.voice_ar, 1500), voice_en: clean(v.voice_en, 1500), shots: "",
-      tiktok_caption: clean(v.tiktok_caption, 2200), youtube_title: clean(v.youtube_title, 100), youtube_description: clean(v.youtube_description, 3000),
+      tiktok_caption: clean(v.tiktok_caption, 2200), youtube_title: noBang(clean(v.youtube_title, 100)), youtube_description: clean(v.youtube_description, 3000),
       youtube_tags: clean(v.youtube_tags, 500), hashtags: [...new Set(hs)].slice(0, 8).join(" "),
     };
   }).filter(Boolean).slice(0, n);
