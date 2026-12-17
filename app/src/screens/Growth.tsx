@@ -253,9 +253,9 @@ const VKIND: Record<string, string> = { "3d": "3D animation", site: "Filmed on s
 const VSTYLE: Record<string, string> = { realistic: "Realistic", animated: "Animated" };
 const SLOT_DAYS = [0, 2, 4, 6], DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const VSTATUS: Record<string, [string, "plain" | "good" | "warn" | "bad" | "acc"]> = {
-  idea: ["Idea", "plain"], generating: ["Making pictures and clips", "plain"], rendering: ["Making the video", "plain"], review: ["To review", "warn"],
+  idea: ["Idea", "plain"], generating: ["Making pictures and clips", "plain"], rendering: ["Making the video", "plain"], review: ["To review", "warn"], qa_pass: ["Passed QA, goes to YouTube", "acc"],
   approved: ["Approved", "acc"], scheduled: ["Scheduled on YouTube", "acc"], made: ["Video ready", "acc"], posted: ["Posted", "good"], skipped: ["Skipped", "plain"], failed: ["Video failed", "bad"] };
-const OPEN = ["idea", "generating", "rendering", "review", "approved", "scheduled", "made", "failed"];
+const OPEN = ["idea", "generating", "rendering", "review", "qa_pass", "approved", "scheduled", "made", "failed"];
 const RTL = { writingDirection: "rtl" as const, textAlign: "right" as const };
 async function copyText(s: string): Promise<boolean> { try { await (navigator as any).clipboard.writeText(s); return true; } catch { return false; } }
 /** Sunday, Tuesday, Thursday or Saturday, 7 pm Riyadh: the next one at least 30 minutes away (the server picks the real slot). */
@@ -373,7 +373,7 @@ function Videos() {
       <Card>
         <H2>Videos for TikTok, YouTube Shorts and Reels</H2>
         <T size={13} muted>New videos wait here for your yes. An approved video goes public on YouTube at the next slot; TikTok you post yourself.</T>
-        <StatStrip items={[{ label: "To review", value: String(n("review")) }, { label: "Being made", value: String(n("generating", "rendering")) }, { label: "Scheduled", value: String(n("approved", "scheduled")) }, { label: "Posted", value: String(n("posted")) }]} />
+        <StatStrip items={[{ label: "To review", value: String(n("review")) }, { label: "Being made", value: String(n("generating", "rendering")) }, { label: "Scheduled", value: String(n("qa_pass", "approved", "scheduled")) }, { label: "Posted", value: String(n("posted")) }]} />
         <Row wrap>
           {yt == null ? null : yt.linked ? <Pill kind="good" text={"YouTube: " + (yt.channel || "connected")} /> : <Pill kind="warn" text="YouTube not connected" />}
           {yt == null ? null : yt.linked ? <Btn kind="ghost" title="Disconnect YouTube" busy={busy === "yt"} disabled={!!busy} onPress={ytStop} />
@@ -480,7 +480,7 @@ function VideoSheet({ v: first, ytLinked, onClose }: { v: any; ytLinked: boolean
       <Row wrap>
         <Btn title="Save" busy={saving === "save"} disabled={!!saving} onPress={() => save()} />
         {v.status === "idea" ? <Btn kind="ghost" title="Video is ready" onPress={() => save({ status: "made" }, "Marked: video ready.")} /> : null}
-        {!["posted", "review", "approved", "scheduled", "generating", "rendering"].includes(v.status) ? <Btn kind="primary" title="Mark as posted" onPress={() => save({ status: "posted", posted_at: new Date().toISOString() }, "Marked as posted.")} /> : null}
+        {!["posted", "review", "qa_pass", "approved", "scheduled", "generating", "rendering"].includes(v.status) ? <Btn kind="primary" title="Mark as posted" onPress={() => save({ status: "posted", posted_at: new Date().toISOString() }, "Marked as posted.")} /> : null}
         {v.status === "idea" ? <Btn kind="ghost" title="Skip this idea" onPress={() => save({ status: "skipped" }, "Skipped.")} /> : null}
       </Row>
       {note ? <T size={12} color={c.good}>{note}</T> : null}
