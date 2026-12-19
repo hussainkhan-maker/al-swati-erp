@@ -734,10 +734,11 @@ function PostEditor({ p: first, onClose }: { p: any; onClose: () => void }) {
     // QA gate (Fixer, 19 Dec 2026): on 18 Dec three district upgrade drafts (area + revision_of) went through the district branch
     // below, were published themselves and archived their live pages, so the site lost its English/Arabic pairing.
     // An upgrade of a district page or case study is released only by the QA auditor (it copies the draft into the live post),
-    // and no draft that is still in the QA queue may be published from here.
+    // and no draft that is still in the QA queue may be published from here. qa_queue keeps one row per language pair
+    // (ref = the English id), so the twin id is checked too: a pair opened from its Arabic page is stopped as well.
     if (area && p.revision_of) { setErr("This is an upgrade draft of a live page. The QA auditor checks it and copies it into the live page; it is not published from here."); return; }
     {
-      const { data: inQa, error: qe } = await supabase.from("qa_queue").select("id, status").eq("ref", p.id).in("status", ["pending", "checking", "fixing", "fail", "blocked", "returned"]).limit(1);
+      const { data: inQa, error: qe } = await supabase.from("qa_queue").select("id, status").in("ref", [p.id, p.twin_id].filter(Boolean)).in("status", ["pending", "checking", "fixing", "fail", "blocked", "returned"]).limit(1);
       if (qe) { setErr("Could not check the QA queue: " + qe.message); return; }
       if (inQa && inQa.length) { setErr(`This draft is in the QA check (${inQa[0].status}). The QA auditor publishes it when it passes.`); return; }
     }
