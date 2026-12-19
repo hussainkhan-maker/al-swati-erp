@@ -731,6 +731,16 @@ function PostEditor({ p: first, onClose }: { p: any; onClose: () => void }) {
   const publish = async () => {
     setErr("");
     if (PRICE_BLANK.test(f.body || "")) { setErr("Fill in your real prices in the price table first (replace every [SAR ___–___])."); return; }
+    // QA gate (Fixer, 19 Dec 2026): on 18 Dec three district upgrade drafts (area + revision_of) went through the district branch
+    // below, were published themselves and archived their live pages, so the site lost its English/Arabic pairing.
+    // An upgrade of a district page or case study is released only by the QA auditor (it copies the draft into the live post),
+    // and no draft that is still in the QA queue may be published from here.
+    if (area && p.revision_of) { setErr("This is an upgrade draft of a live page. The QA auditor checks it and copies it into the live page; it is not published from here."); return; }
+    {
+      const { data: inQa, error: qe } = await supabase.from("qa_queue").select("id, status").eq("ref", p.id).in("status", ["pending", "checking", "fixing", "fail", "blocked", "returned"]).limit(1);
+      if (qe) { setErr("Could not check the QA queue: " + qe.message); return; }
+      if (inQa && inQa.length) { setErr(`This draft is in the QA check (${inQa[0].status}). The QA auditor publishes it when it passes.`); return; }
+    }
     if (area) { // both district pages go live together; an older live version of the same addresses makes way
       const now = new Date().toISOString(), ids = [p.id, p.twin_id].filter(Boolean);
       const paths = [p.target_path, twin?.target_path].filter(Boolean);
@@ -831,7 +841,8 @@ function PostEditor({ p: first, onClose }: { p: any; onClose: () => void }) {
       {step ? <T color={c.accent}>{step} (up to a minute)</T> : null}
       <Row wrap>
         <Btn title="Save" disabled={!!step} onPress={async () => { if (await save()) onClose(); }} />
-        {p.status !== "Published" || err ? <Btn kind="primary" title={p.status === "Published" ? "Finish publishing" : area ? "Publish both pages" : upgrade ? "Publish (replace the live page)" : "Publish"} busy={!!step} disabled={!!step} onPress={publish} />
+        {area && p.revision_of && p.status !== "Published" ? <T size={13} muted>Upgrade draft of {link}: the QA auditor checks it and copies it into the live page.</T>
+          : p.status !== "Published" || err ? <Btn kind="primary" title={p.status === "Published" ? "Finish publishing" : area ? "Publish both pages" : upgrade ? "Publish (replace the live page)" : "Publish"} busy={!!step} disabled={!!step} onPress={publish} />
           : <Btn title={twin ? (area ? "Unpublish both pages" : "Unpublish (both languages)") : "Unpublish"} disabled={!!step} onPress={unpublish} />}
         {p.status === "Published" && <Btn kind="ghost" icon={<Icon name="share" />} title="Open public page" onPress={() => Linking.openURL(link)} />}
         <Btn kind="ghost" title={area && twin ? "Delete both pages" : "Delete"} onPress={async () => {
