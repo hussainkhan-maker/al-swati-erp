@@ -56,25 +56,57 @@ async function call(model: string, prompt: string, max: number, searches = 0, no
   if (!text.trim()) throw new Error(`Empty answer (${model}), stop: ${j.stop_reason}`);
   return text;
 }
+class CutJson extends Error { constructor(msg: string, public partial: any) { super(msg); } }
 function asJson(t: string): any {
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
-  if (a < 0 || b <= a) throw new Error("No JSON in the answer: " + t.slice(0, 120));
-  return JSON.parse(t.slice(a, b + 1));
+  if (a < 0) throw new Error("No JSON in the answer: " + t.slice(0, 120));
+  let why = "";
+  if (b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { why = String(e); } }
+  // Cut or malformed: keep a repaired copy, used only if every full retry fails too (see ask).
+  throw new CutJson(`Cut or malformed JSON (${why || "no closing brace"}): …${t.slice(-120)}`, repairJson(t.slice(a)));
+}
+/** A JSON answer cut off by the output limit (19 Dec 2026: "Expected , or ] after array element"): drop the
+ *  unfinished last element, close the open strings, arrays and objects, and parse what is left. Returns undefined
+ *  when nothing usable remains, so the caller retries as before. */
+function repairJson(s: string): any {
+  for (let cut = s.length; cut > 1; ) {
+    const head = s.slice(0, cut);
+    const stack: string[] = [];
+    let inStr = false, esc = false;
+    for (const ch of head) {
+      if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true;
+      else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
+      else if (ch === "}" || ch === "]") stack.pop();
+    }
+    const body = (inStr ? head + '"' : head).replace(/[\s,:]+$/, "");
+    try { return JSON.parse(body + stack.reverse().join("")); } catch { /* go back to the last complete element */ }
+    const prev = Math.max(s.lastIndexOf(",", cut - 2), s.lastIndexOf("{", cut - 2), s.lastIndexOf("[", cut - 2));
+    if (prev <= 0) break;
+    cut = s[prev] === "," ? prev : prev + 1;
+  }
+  return undefined;
 }
 /** Ask a model for JSON. An empty or cut answer (the model's thinking used up the room, 13 Dec 2026) is asked once
  *  more with twice the room and thinking switched off, so the retry is quick and still fits in the function's time
  *  limit (two long thinking calls ran past it and the run was killed). A model this API key cannot use is skipped
  *  for the next one; no new model is started after 100 s. Says which model really answered. */
 async function ask(models: string[], prompt: string, max: number, used: Usage, searches = 0): Promise<any> {
-  let last: unknown = null;
+  let last: unknown = null, partial: any = undefined;
   const t0 = Date.now();
   for (const m of models) {
     if (last && Date.now() - t0 > 100e3) break;
     for (const k of [1, 2]) {
       try { const out = asJson(await call(m, prompt, max * k, searches, k > 1)); used.model = m + (k > 1 ? " (no thinking)" : ""); return out; }
-      catch (e) { last = e; console.error(String(e)); if (/AI \d{3} /.test(String(e))) break; }
+      catch (e) {
+        last = e; console.error(String(e));
+        if (e instanceof CutJson && e.partial !== undefined) partial = e.partial;
+        if (/AI \d{3} /.test(String(e))) break;
+      }
     }
   }
+  // Every full answer failed: a repaired cut answer is better than no decision (19 Dec 2026).
+  if (partial !== undefined) { used.model = "repaired cut answer"; console.error("brain: using a repaired cut JSON answer"); return partial; }
   throw last;
 }
 
