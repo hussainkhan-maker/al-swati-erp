@@ -389,7 +389,6 @@ function Takeoff({ q }: { q: any }) {
       {res && !busy ? <>
         <Row wrap>
           <Pill kind={res.agree ? "good" : "warn"} text={res.agree ? "Both readers agree" : res.check_model ? "Readers differ: check the drawings" : "Only one reader: check the numbers"} />
-          {res.cost_sar ? <Pill text={`AI cost ~${res.cost_sar} SAR`} /> : null}
           <T size={12} muted>{`${day(res.at)} · ${(res.files || []).length} file(s)`}</T>
         </Row>
         <Table cols={["Material", "Net m²", "Running m", "Second reader", "Difference"]} numeric={[1, 2, 3]}
