@@ -16,7 +16,7 @@
 #   long enough for it, it starts "lead" seconds into the shot, and the music steps back while it speaks. "text" (the same words sent to
 #   the narrator) is required for a full render since 15 Dec 2026: QA reads the spoken words from the plan and cannot open the mp3.
 # Needs: ffmpeg, numpy, scipy, pillow, playwright (chromium), and the fonts in video/fonts (the workflow downloads them).
-import io, json, os, subprocess, sys, hashlib, urllib.request
+import io, json, os, re, subprocess, sys, hashlib, urllib.request
 import numpy as np
 from PIL import Image, ImageFilter
 from playwright.sync_api import sync_playwright
@@ -27,11 +27,31 @@ MIN = {'hook': 3.2, 'step': 3.5, 'drop': 4.6, 'swap': 3.2, 'stack': 3.6, 'big': 
 MOVES = ('in', 'out', 'left', 'right', 'up', 'down', 'none')
 
 
+# No phone number in the video picture (QA rule; QA failed e5ee1a17 on 13 Dec and 395401b1 on 20 Dec 2026 for «واتساب 0511826313»
+# on the summary card). The number stays in the caption and the description. Checked in everything that is drawn: the shot text,
+# the drawn scene (bg.scene / bg.code) and the series label. The spoken words (voice) are not drawn and are not checked here.
+_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')
+_PHONE = re.compile(r'(?:\+?966|00966|\b0)?5\d{8}\b|واتساب\s*[:：]?\s*\+?\d+|whatsapp\s*[:：]?\s*\+?\d+', re.I)
+
+
+def phone_in(*parts):
+    """Returns the first phone number (or «واتساب <digits>») found in the drawn parts of a plan, else None."""
+    for part in parts:
+        if not part: continue
+        t = (part if isinstance(part, str) else json.dumps(part, ensure_ascii=False)).translate(_DIGITS)
+        t = re.sub(r'(?<=\d)[\s\-\u00a0]+(?=\d)', '', t)   # "051 182 6313" -> "0511826313"
+        m = _PHONE.search(t)
+        if m: return m.group(0)
+    return None
+
+
 def check(plan):
     """Cleans the plan: known styles and moves, sensible lengths, the brand card last. Returns the list of shots."""
     # a normal plan is a Short (12-60 s, up to 10 shots). plan.format = "long" is the monthly explainer: still 1080x1920, but
     # 185-240 s (over 3 minutes, so YouTube shows it as a normal video in Google results), up to 45 shots of up to 12 s
     long = plan.get('format') == 'long'
+    found = phone_in(plan.get('series'), *[(s.get('text'), (s.get('bg') or {}).get('scene'), (s.get('bg') or {}).get('code')) for s in plan.get('shots', [])])
+    if found: raise ValueError(f'a phone number is drawn in the video picture ({found}); keep it in the caption and description only')
     shots = []
     for s in plan.get('shots', [])[:(45 if long else 10)]:
         x = dict(s.get('text') or {}); st = x.get('style', 'none')
