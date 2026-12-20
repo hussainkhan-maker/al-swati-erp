@@ -204,6 +204,20 @@ async function publish(id: string, when: string) {
   if (v.youtube_id && ["scheduled", "posted"].includes(v.status)) return { ok: true, youtube_url: link(v.youtube_id), publish_at: v.publish_at || v.posted_at };
   if (!["review", "approved", "qa_pass"].includes(v.status)) throw new Error("this video is " + v.status);
   if (!v.video_path) throw new Error("this video has no file yet");
+  // 20 Dec 2026: one YouTube title, one video. Three style versions of one script (the owner's A/B/C comparison of 9 Dec) kept the
+  // same YouTube title and description and all three went to the channel (10, 12 and 17 Dec), which looks like repeated uploads.
+  // A video whose title is already on the channel, or on its way there, is not uploaded: a QA-passed one is set aside as
+  // "skipped" with the reason (so the timer does not try it again), the owner's own Approve is told why.
+  const ttl = String(v.youtube_title || "").trim();
+  if (ttl && !v.youtube_id) {
+    const { data: same } = await db.from("video_ideas").select("id, youtube_id").eq("youtube_title", v.youtube_title).neq("id", v.id)
+      .in("status", ["approved", "scheduled", "posted"]).limit(1);
+    if (same?.length) {
+      const m = "Not uploaded: a video with this same YouTube title is already on the channel" + (same[0].youtube_id ? " (" + link(same[0].youtube_id) + ")" : "") + ". Give this one its own title, or skip it.";
+      await db.from("video_ideas").update({ youtube_error: m, ...(v.status === "qa_pass" ? { status: "skipped", review_note: m } : {}), updated_at: new Date().toISOString() }).eq("id", v.id);
+      return { ok: false, error: m, publish_at: v.publish_at || null };
+    }
+  }
   const publishAt = when === "now" ? null : (v.publish_at && Date.parse(v.publish_at) > Date.now() + 30 * 60e3 ? v.publish_at : await nextSlot(v.id));
   const now = new Date().toISOString(), stuck = new Date(Date.now() - 15 * 60e3).toISOString();
   const { data: mine } = await db.from("video_ideas")
