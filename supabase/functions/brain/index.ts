@@ -65,25 +65,35 @@ function asJson(t: string): any {
   // Cut or malformed: keep a repaired copy, used only if every full retry fails too (see ask).
   throw new CutJson(`Cut or malformed JSON (${why || "no closing brace"}): …${t.slice(-120)}`, repairJson(t.slice(a)));
 }
-/** A JSON answer cut off by the output limit (19 Dec 2026: "Expected , or ] after array element"): drop the
- *  unfinished last element, close the open strings, arrays and objects, and parse what is left. Returns undefined
- *  when nothing usable remains, so the caller retries as before. */
+/** A JSON answer cut off by the output limit (19 Dec 2026: "Expected , or ] after array element"): go back to the
+ *  last complete element (never keep a value that runs to the end of the cut text: a cut number such as 4800 cut
+ *  to 48 or a cut string is dropped, 20 Dec 2026), close the open arrays and objects, parse, and drop empty
+ *  objects from arrays. Returns undefined when nothing usable remains, so the caller retries as before. */
 function repairJson(s: string): any {
-  for (let cut = s.length; cut > 1; ) {
-    const head = s.slice(0, cut);
-    const stack: string[] = [];
-    let inStr = false, esc = false;
-    for (const ch of head) {
-      if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
-      if (ch === '"') inStr = true;
-      else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
-      else if (ch === "}" || ch === "]") stack.pop();
-    }
-    const body = (inStr ? head + '"' : head).replace(/[\s,:]+$/, "");
-    try { return JSON.parse(body + stack.reverse().join("")); } catch { /* go back to the last complete element */ }
-    const prev = Math.max(s.lastIndexOf(",", cut - 2), s.lastIndexOf("{", cut - 2), s.lastIndexOf("[", cut - 2));
-    if (prev <= 0) break;
-    cut = s[prev] === "," ? prev : prev + 1;
+  // Safe cut points, outside strings only: just before a comma, just after a closing } or ], just after an opening { or [.
+  const cuts: { at: number; close: string }[] = [];
+  const stack: string[] = [];
+  let inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { if (esc) esc = false; else if (ch === "\\") esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === ",") cuts.push({ at: i, close: stack.slice().reverse().join("") });
+    else if (ch === "{" || ch === "[") { stack.push(ch === "{" ? "}" : "]"); cuts.push({ at: i + 1, close: stack.slice().reverse().join("") }); }
+    else if (ch === "}" || ch === "]") { stack.pop(); cuts.push({ at: i + 1, close: stack.slice().reverse().join("") }); }
+  }
+  const prune = (v: any): any => {
+    if (Array.isArray(v)) return v.map(prune).filter((x) => !(x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length));
+    if (v && typeof v === "object") { for (const k of Object.keys(v)) v[k] = prune(v[k]); }
+    return v;
+  };
+  for (let n = cuts.length - 1; n >= 0; n--) {
+    const { at, close } = cuts[n];
+    try {
+      const out = prune(JSON.parse(s.slice(0, at) + close));
+      if (out && typeof out === "object" && Object.keys(out).length) return out;
+      return undefined;
+    } catch { /* go back to the previous complete element */ }
   }
   return undefined;
 }
