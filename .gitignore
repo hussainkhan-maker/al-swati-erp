@@ -5,3 +5,4 @@ app/.env
 dist/
 app/android/
 app/ios/
+__pycache__/
