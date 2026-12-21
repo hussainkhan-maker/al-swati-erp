@@ -100,7 +100,8 @@ function repairJson(s: string): any {
 /** Ask a model for JSON. An empty or cut answer (the model's thinking used up the room, 13 Dec 2026) is asked once
  *  more with twice the room and thinking switched off, so the retry is quick and still fits in the function's time
  *  limit (two long thinking calls ran past it and the run was killed). A model this API key cannot use is skipped
- *  for the next one; no new model is started after 100 s. Says which model really answered. */
+ *  for the next one; no new model is started after 100 s. Says which model really answered.
+ *  Room (21 Dec 2026): the ideas answer (3 ideas, Arabic text) ran out at 1800 with thinking on, in every model; ideas now 4000, plan 3500. */
 async function ask(models: string[], prompt: string, max: number, used: Usage, searches = 0): Promise<any> {
   let last: unknown = null, partial: any = undefined;
   const t0 = Date.now();
@@ -218,7 +219,7 @@ TOP SEARCHES: ${JSON.stringify((seo.summary?.top || []).slice(0, 8))}
 LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
 RESULTS OF WEBSITE CHANGES: ${JSON.stringify({ count: digest.count, latest: digest.list.slice(0, 15) })}
 TRENDS: ${trendsText(ls)}
-LAST MONTH'S REVIEW: ${ls.reviews?.[0]?.text || "none (this is the first plan)"}`, 2000, used);
+LAST MONTH'S REVIEW: ${ls.reviews?.[0]?.text || "none (this is the first plan)"}`, 3500, used);
   const near = new Set((seo.summary?.striking || []).map((x: any) => String(x.q)));
   const targets = ((out.targets || []) as any[]).map((t) => ({ metric: String(t.metric || ""), q: t.metric === "keyword_position" ? clean(t.q, 120) : undefined, goal: Number(t.goal), why: clean(t.why, 240) }))
     .filter((t) => METRICS[t.metric] && Number.isFinite(t.goal) && t.goal > 0 && (t.metric !== "keyword_position" || (t.q && near.has(t.q)))).slice(0, 3);
@@ -360,7 +361,7 @@ TRENDS THIS WEEK: ${trendsText(ls)}
 SEARCHES CLOSE TO PAGE 1: ${JSON.stringify((seo.summary?.striking || []).slice(0, 10))}
 TOP SEARCHES: ${JSON.stringify((seo.summary?.top || []).slice(0, 8))}
 PAGES ALREADY WRITTEN: ${JSON.stringify((posts || []).map((p: any) => p.title))}
-IDEAS ALREADY PROPOSED: ${JSON.stringify((past || []).map((p: any) => p.title))}`, 1800, used));
+IDEAS ALREADY PROPOSED: ${JSON.stringify((past || []).map((p: any) => p.title))}`, 4000, used));
   const label: Record<string, string> = { post: "Blog post", district: "District page", video: "Short video", gbp: "Google Maps post" };
   const n = await propose("ideas", "website", (out.ideas || []).slice(0, 3).map((x: any) => ({ title: `${label[x.type] || "Idea"}: ${clean(x.title, 130)}`, body: `Aims at: ${clean(x.keyword, 120)}\n\n${clean(x.plan, 1200)}${x.follows ? `\n\nSeekh / target: ${clean(x.follows, 240)}` : ""}`, data: { type: ["post", "district", "video", "gbp"].includes(x.type) ? x.type : "post", lang: x.lang === "ar" ? "ar" : "en", keyword: clean(x.keyword, 100), idea: clean(x.title, 130), follows: clean(x.follows, 240) || undefined } })));
   return `ideas: ${n}`;
