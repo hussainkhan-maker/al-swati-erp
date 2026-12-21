@@ -210,11 +210,14 @@ async function publish(id: string, when: string) {
   // "skipped" with the reason (so the timer does not try it again), the owner's own Approve is told why.
   const ttl = String(v.youtube_title || "").trim();
   if (ttl && !v.youtube_id) {
-    const { data: same } = await db.from("video_ideas").select("id, youtube_id").eq("youtube_title", v.youtube_title).neq("id", v.id)
+    const { data: same, error: sameErr } = await db.from("video_ideas").select("id, youtube_id").eq("youtube_title", v.youtube_title).neq("id", v.id)
       .in("status", ["approved", "scheduled", "posted"]).limit(1);
+    // QA 21 Dec 2026: an unread error here let a duplicate through (the lookup came back empty) or hid that the skip was not saved
+    if (sameErr) throw new Error("same-title check failed: " + sameErr.message);
     if (same?.length) {
       const m = "Not uploaded: a video with this same YouTube title is already on the channel" + (same[0].youtube_id ? " (" + link(same[0].youtube_id) + ")" : "") + ". Give this one its own title, or skip it.";
-      await db.from("video_ideas").update({ youtube_error: m, ...(v.status === "qa_pass" ? { status: "skipped", review_note: m } : {}), updated_at: new Date().toISOString() }).eq("id", v.id);
+      const { error: skipErr } = await db.from("video_ideas").update({ youtube_error: m, ...(v.status === "qa_pass" ? { status: "skipped", review_note: m } : {}), updated_at: new Date().toISOString() }).eq("id", v.id);
+      if (skipErr) throw new Error(m + " (and saving this on the video failed: " + skipErr.message + ")");
       return { ok: false, error: m, publish_at: v.publish_at || null };
     }
   }

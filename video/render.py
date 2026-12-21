@@ -31,7 +31,12 @@ MOVES = ('in', 'out', 'left', 'right', 'up', 'down', 'none')
 # on the summary card). The number stays in the caption and the description. Checked in everything that is drawn: the shot text,
 # the drawn scene (bg.scene / bg.code) and the series label. The spoken words (voice) are not drawn and are not checked here.
 _DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789')
-_PHONE = re.compile(r'(?:\+?966|00966|\b0)?5\d{8}\b|واتساب\s*[:：]?\s*\+?\d+|whatsapp\s*[:：]?\s*\+?\d+', re.I)
+# A space or dash may sit only inside a phone-shaped group (+966 / 00966 / 966 then 5, or 05, or 5 followed by a digit), never across
+# plain numbers: QA 21 Dec 2026 ("2025 2026 1994" and "0 5 1080 1920" were refused as phone numbers when all spaces were joined).
+_SEP = r'[\s\-\u00a0]?'
+_PHONE = re.compile(r'(?:\+966|\b00966|\b966)' + _SEP + r'0?5(?:' + _SEP + r'\d){8}(?!\d)'
+                    r'|\b(?:05' + _SEP + r'|5)\d(?:' + _SEP + r'\d){7}(?!\d)'
+                    r'|واتساب\s*[:：]?\s*\+?\d+|whatsapp\s*[:：]?\s*\+?\d+', re.I)
 
 
 def phone_in(*parts):
@@ -39,7 +44,6 @@ def phone_in(*parts):
     for part in parts:
         if not part: continue
         t = (part if isinstance(part, str) else json.dumps(part, ensure_ascii=False)).translate(_DIGITS)
-        t = re.sub(r'(?<=\d)[\s\-\u00a0]+(?=\d)', '', t)   # "051 182 6313" -> "0511826313"
         m = _PHONE.search(t)
         if m: return m.group(0)
     return None
