@@ -185,10 +185,11 @@ Compare BOQ quantities with drawing quantities (including any "DXF takeoff" sect
 Digits only. Never invent a quantity: if unreadable, qty null and say so in notes.
 BOQ TEXT:
 ${String(p.text ?? "(see image)").slice(0, 30000)}`;
-  // 12000 tokens: a long BOQ with a specification did not fit in 6000 and the cut-off answer could not be read (22 Dec 2026).
+  // A long BOQ with a specification did not fit in 6000 tokens and the cut-off answer could not be read (22 Dec 2026): 18 lines needed 11,400.
+  // The second reader only checks quantities and units, so it leaves the long texts out. Both stay well inside the 150 second limit.
   const [ra, rb] = await Promise.allSettled([
-    claude(prompt, { images: imgs, max: 12000, whole: true }).then(asJson),
-    claude(prompt + "\nRead slowly, line by line, and check each quantity twice.", { images: imgs, model: MODEL_STRONG, max: 12000, whole: true }).then(asJson),
+    claude(prompt, { images: imgs, max: 16000, whole: true }).then(asJson),
+    claude(prompt + "\nRead slowly, line by line, and check each quantity twice. Your answer is only compared with another reading: keep each desc under 12 words, ref = the item number alone, and leave documents, specs, drawingQuantities, rfis, siteChecks and estimate.fixings as empty lists.", { images: imgs, model: MODEL_STRONG, max: 12000, whole: true }).then(asJson),
   ]);
   const result = twoReadings(ra, rb);
   if (p.inquiry_id) await admin.from("inquiries").update({ reading: result, status: "Under Review" }).eq("id", p.inquiry_id).eq("status", "New");
@@ -222,7 +223,7 @@ async function autopilot(admin: any, ctx: Ctx) {
     // On failure the query goes back to New with the error kept, so the owner sees it and presses "Read with AI" (never retried by itself).
     try { await readInquiry(admin, { inquiry_id: q.id }, ctx); out.read++; } catch (e) { await admin.from("inquiries").update({ status: "New", reading: { error: String((e as Error).message || e).slice(0, 300) } }).eq("id", q.id); }
   }));
-  const { data: ready } = await admin.from("inquiries").select("id, ref, subject, from_name, reading").not("reading", "is", null).is("quote_id", null).in("status", ["New", "Under Review"]).limit(5);
+  const { data: ready } = await admin.from("inquiries").select("id, ref, subject, from_name, reading").not("reading", "is", null).is("quote_id", null).in("status", ["New", "Under Review"]).order("created_at", { ascending: false }).limit(100); // newest first; with 5 in no order, old queries without a BOQ filled every place and a ready one was never reached
   for (const q of ready || []) {
     const A = q.reading?.a?.lines || [], B = q.reading?.b?.lines || [];
     if (!A.length || redGate(A, B)) continue;
