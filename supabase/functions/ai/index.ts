@@ -36,7 +36,7 @@ Ground rules for every task:
 // One request's own facts: which task runs (usage log), who asks (daily AI limit) and the owner's rules ("Teach your AI").
 // They are never kept in shared variables: two requests running at the same moment must not see each other's values.
 type Ctx = { task: string; user: string | null; rules: string };
-type AiOpts = { images?: Img[]; model?: string; max?: number; webSearch?: number; fallback?: string };
+type AiOpts = { images?: Img[]; model?: string; max?: number; webSearch?: number; fallback?: string; whole?: boolean }; // whole: a cut-off answer is an error, never half a BOQ
 const LOG = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 // Answers come straight away: hidden "thinking" used up the whole token budget and left the page assistant with an empty reply.
 let NO_THINK = true;
@@ -64,6 +64,7 @@ async function askClaude(ctx: Ctx, prompt: string, opts: AiOpts = {}): Promise<s
   const j = await r.json();
   // Usage log: every call's tokens are counted per task, so the owner sees where the AI money goes.
   try { const u = j.usage || {}; await LOG.from("ai_usage").insert({ user_id: ctx.user, task: ctx.task, model: opts.model ?? MODEL, input_tokens: u.input_tokens || 0, output_tokens: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0, files: (opts.images ?? []).length }); } catch { /* never block the answer */ }
+  if (opts.whole && j.stop_reason === "max_tokens") throw new Error("the answer was too long and was cut off");
   return (j.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
 }
 
@@ -146,6 +147,15 @@ async function imageFrom(admin: ReturnType<typeof createClient>, bucket: string,
   return { media_type: data.type || "image/jpeg", data: btoa(bin) };
 }
 
+/** Puts the two readings together. When only one reader finished, its reading is kept and the other side stays empty,
+ *  so the owner sees the lines but the red gate stays closed: one reading alone never becomes a quotation. */
+function twoReadings(ra: PromiseSettledResult<any>, rb: PromiseSettledResult<any>) {
+  if (ra.status === "rejected" && rb.status === "rejected") throw ra.reason;
+  if (ra.status === "fulfilled" && rb.status === "fulfilled") return { a: ra.value, b: rb.value };
+  const one = ra.status === "fulfilled" ? ra.value : (rb as PromiseFulfilledResult<any>).value;
+  return { a: { ...one, notes: ["Only one of the two AI readers finished: press \"Read again and check\".", one?.notes].filter(Boolean).join(" ") }, b: { lines: [] } };
+}
+
 /** AI reads one query (two readers: fast and strong) and stores the reading on it. */
 async function readInquiry(admin: any, p: any, from: Ctx) {
   const ctx: Ctx = { ...from, task: "rfq" };
@@ -175,11 +185,12 @@ Compare BOQ quantities with drawing quantities (including any "DXF takeoff" sect
 Digits only. Never invent a quantity: if unreadable, qty null and say so in notes.
 BOQ TEXT:
 ${String(p.text ?? "(see image)").slice(0, 30000)}`;
-  const [a, b] = await Promise.all([
-    claude(prompt, { images: imgs, max: 6000 }),
-    claude(prompt + "\nRead slowly, line by line, and check each quantity twice.", { images: imgs, model: MODEL_STRONG, max: 6000 }),
+  // 12000 tokens: a long BOQ with a specification did not fit in 6000 and the cut-off answer could not be read (22 Dec 2026).
+  const [ra, rb] = await Promise.allSettled([
+    claude(prompt, { images: imgs, max: 12000, whole: true }).then(asJson),
+    claude(prompt + "\nRead slowly, line by line, and check each quantity twice.", { images: imgs, model: MODEL_STRONG, max: 12000, whole: true }).then(asJson),
   ]);
-  const result = { a: asJson(a), b: asJson(b) };
+  const result = twoReadings(ra, rb);
   if (p.inquiry_id) await admin.from("inquiries").update({ reading: result, status: "Under Review" }).eq("id", p.inquiry_id).eq("status", "New");
   if (p.inquiry_id) await admin.from("inquiries").update({ reading: result }).eq("id", p.inquiry_id);
   return result;

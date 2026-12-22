@@ -71,8 +71,10 @@ export function rfqGates(text: string, a: any, b: any, hasPrice: (desc: string) 
   const diffs: string[] = [];
   A.forEach((l: any, i: number) => { const m = B.find((x: any) => x.ref && x.ref === l.ref) || B[i]; if (!m) diffs.push(`${l.ref || i + 1}: the second reading missed this line`); else if (Number(m.qty) !== Number(l.qty) || String(m.unit) !== String(l.unit)) diffs.push(`${l.ref || i + 1}: ${l.qty} ${l.unit} vs ${m.qty} ${m.unit}`); });
   if (B.length > A.length) diffs.push(`the second reading found ${B.length - A.length} more line(s)`);
-  G.push({ n: 2, name: "Read twice, two ways", s: diffs.length ? "bad" : "good", d: diffs.length ? diffs : [`Both readings agree on ${A.length} lines`] });
+  G.push({ n: 2, name: "Read twice, two ways", s: diffs.length || !A.length ? "bad" : "good", d: diffs.length ? diffs : !A.length ? ["Neither reading found a BOQ line"] : [`Both readings agree on ${A.length} lines`] });
   const m: string[] = [];
+  // Nothing was read (the BOQ is usually behind a link in the email): that is never a green check.
+  if (!A.length) m.push("No BOQ lines were read. Open the link or files in the email and add the BOQ, then press Read again.");
   A.forEach((l: any, i: number) => { if (!(Number(l.qty) > 0)) m.push(`${l.ref || i + 1}: quantity missing`); if (!["sqm", "rft", "lm", "no", "ton", "ls"].includes(String(l.unit).toLowerCase())) m.push(`${l.ref || i + 1}: unit "${l.unit}" is not standard`); });
   const refs = A.map((l: any) => l.ref).filter(Boolean); const dup = refs.filter((x: any, i: number) => refs.indexOf(x) !== i);
   if (dup.length) m.push("Duplicate item numbers: " + [...new Set(dup)].join(", "));

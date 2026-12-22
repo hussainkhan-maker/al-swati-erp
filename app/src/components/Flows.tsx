@@ -177,7 +177,7 @@ function SpeakSheet({ init, onClose, open }: { init?: any; onClose: () => void; 
       if (form.intent === "progress") for (const r of form.rows) q(await ins("progress", { project_id: form.project_id, sub_name: r.sub_name, qty: r.qty, unit: r.unit, work: r.work, work_date: when, heard: text, flags }));
       else if (form.intent === "income") {
         // One payment that covers more than one invoice is saved as one line per invoice; the loan cut goes on the biggest line.
-        const big = parts.reduce((b: number, x: any, i: number) => (x.amount > parts[b].amount ? i : b), 0);
+        const big = (parts as any[]).reduce((b: number, x: any, i: number) => (x.amount > parts[b].amount ? i : b), 0);
         for (const [i, x] of parts.entries()) q(await ins("txns", { type: "income", project_id: form.project_id, gross: x.amount, loan: i === big ? form.loan || 0 : 0, invoice_no: x.invoice_no, paid_on: when, method: how,
           description: [form.relRet ? "Retention release" : null, parts.length > 1 ? `Part of one payment of ${money(form.amount)}` : null, memo].filter(Boolean).join(" · ") || null, heard: text, flags: i ? [] : flags }));
       }

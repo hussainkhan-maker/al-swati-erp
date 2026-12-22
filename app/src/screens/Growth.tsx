@@ -169,7 +169,7 @@ async function downloadMapPhotos(p: any): Promise<string> {
     if (!r?.ok) continue;
     const out = withGps(new Uint8Array(await r.arrayBuffer()), Number(a.lat), Number(a.lng), { description: `Mechanical ${matOf(a)} cladding${a.district ? ", " + a.district : ""}, Riyadh - AL-Swati Contracting` });
     const link = doc.createElement("a");
-    link.href = URL.createObjectURL(new Blob([out], { type: "image/jpeg" })); link.download = photoName(a, i) + ".jpg";
+    link.href = URL.createObjectURL(new Blob([out as BlobPart], { type: "image/jpeg" })); link.download = photoName(a, i) + ".jpg";
     doc.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
     n++; await new Promise((res) => setTimeout(res, 500));
