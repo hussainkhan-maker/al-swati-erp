@@ -137,7 +137,22 @@ async function pdfText(admin: ReturnType<typeof createClient>, bucket: string, p
 function asJson(t: string) {
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
   const s = fence ? fence[1] : t.slice(Math.min(...["{", "["].map((c) => (t.indexOf(c) < 0 ? Infinity : t.indexOf(c)))));
-  return JSON.parse(s.slice(0, Math.max(s.lastIndexOf("}"), s.lastIndexOf("]")) + 1));
+  try { return JSON.parse(s.slice(0, Math.max(s.lastIndexOf("}"), s.lastIndexOf("]")) + 1)); }
+  catch (e) {
+    // Words with brackets before or after the answer ("[Mosque] ..."): take the first complete {...} that reads as JSON.
+    for (let i = t.indexOf("{"), tries = 0; i >= 0 && tries < 20; i = t.indexOf("{", i + 1), tries++) {
+      let depth = 0, str = false;
+      for (let j = i; j < t.length; j++) {
+        const c = t[j];
+        if (str) { if (c === "\\") j++; else if (c === '"') str = false; }
+        else if (c === '"') str = true;
+        else if (c === "{") depth++;
+        else if (c === "}" && !--depth) { try { const v = JSON.parse(t.slice(i, j + 1)); if (Object.keys(v).length) return v; } catch { /* broken: go on after it, never inside it */ } i = j; break; }
+      }
+      if (depth > 0) break; // cut off: never return a piece from inside a broken answer
+    }
+    throw e;
+  }
 }
 async function imageFrom(admin: ReturnType<typeof createClient>, bucket: string, path: string): Promise<Img> {
   const { data, error } = await admin.storage.from(bucket).download(path);
@@ -187,9 +202,10 @@ BOQ TEXT:
 ${String(p.text ?? "(see image)").slice(0, 30000)}`;
   // A long BOQ with a specification did not fit in 6000 tokens and the cut-off answer could not be read (22 Dec 2026): 18 lines needed 11,400.
   // The second reader only checks quantities and units, so it leaves the long texts out. Both stay well inside the 150 second limit.
+  const second = () => claude(prompt + "\nRead slowly, line by line, and check each quantity twice. Your answer is only compared with another reading: keep each desc under 12 words, ref = the item number alone, and leave documents, specs, drawingQuantities, rfis, siteChecks and estimate.fixings as empty lists. Return the JSON object only, no words before or after it.", { images: imgs, model: MODEL_STRONG, max: 12000, whole: true }).then((t) => { try { return asJson(t); } catch (e) { console.error("rfq second reader, unreadable answer:", String(e), "START", t.slice(0, 300), "END", t.slice(-300)); throw e; } });
   const [ra, rb] = await Promise.allSettled([
     claude(prompt, { images: imgs, max: 16000, whole: true }).then(asJson),
-    claude(prompt + "\nRead slowly, line by line, and check each quantity twice. Your answer is only compared with another reading: keep each desc under 12 words, ref = the item number alone, and leave documents, specs, drawingQuantities, rfis, siteChecks and estimate.fixings as empty lists.", { images: imgs, model: MODEL_STRONG, max: 12000, whole: true }).then(asJson),
+    second().catch((e) => { if (/cut off/.test(String(e))) throw e; return second(); }), // short answer, so there is time for one more try
   ]);
   const result = twoReadings(ra, rb);
   if (p.inquiry_id) await admin.from("inquiries").update({ reading: result, status: "Under Review" }).eq("id", p.inquiry_id).eq("status", "New");
