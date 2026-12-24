@@ -101,7 +101,9 @@ function repairJson(s: string): any {
  *  more with twice the room and thinking switched off, so the retry is quick and still fits in the function's time
  *  limit (two long thinking calls ran past it and the run was killed). A model this API key cannot use is skipped
  *  for the next one; no new model is started after 100 s. Says which model really answered.
- *  Room (21 Dec 2026): the ideas answer (3 ideas, Arabic text) ran out at 1800 with thinking on, in every model; ideas now 4000, plan 3500. */
+ *  Room (21 Dec 2026): the ideas answer (3 ideas, Arabic text) ran out at 1800 with thinking on, in every model; ideas now 4000, plan 3500.
+ *  Room (24 Dec 2026): ideas used all 4000 with thinking on (sonnet) and needed 5563 without: ideas 6000. The daily decision
+ *  (fable) wrote out its sums and was cut at 3500 and again at 7000: decide 5000 and a length rule in its prompt. */
 async function ask(models: string[], prompt: string, max: number, used: Usage, searches = 0): Promise<any> {
   let last: unknown = null, partial: any = undefined;
   const t0 = Date.now();
@@ -300,7 +302,7 @@ Return ONLY this JSON:
  "orders":[{"agent":"ranking|ideas|competitor","focus":"<what that growth agent should work on this week, one sentence>"}]}
 Do the checking yourself. Never tell him to check, review, find out, look into or make a plan: work it out from the data and give him the result in "detail" (for money owed to subcontractors: who is owed how much, from SUBCONTRACTORS; for a loss: which numbers make it). A decision is only something he alone can do: approve, pay, call someone, or give a number that is missing; if the data cannot explain something, name exactly the number that is missing. In PROJECTS, profit = net + loan_deducted - cost - sub_work (work done x subcontractor rate), so a "loss" with a low cost usually means subcontract work that is done but not yet paid: show that sum instead of calling it a mismatch.
 He has said he looks only at money and the team runs the rest: so decisions are only about money (who owes, who is to be paid, a loss, a price, a bill or a measurement waiting for his yes). Anything about the website, content or the app you settle yourself through "orders" and never put in "decisions".
-At most 3 decisions, most important first: money at risk and deadlines before everything else. At most 3 orders. If there is nothing only he can do, return empty lists and say so in the summary. Use only the data below.
+At most 3 decisions, most important first: money at risk and deadlines before everything else. At most 3 orders. Keep the answer short: each summary line at most 25 words, each "detail" at most 500 characters. Do the sums in your head and write only the results, never the working out (an answer that wrote out its sums ran past 7000 tokens and was cut, 24 Dec 2026). If there is nothing only he can do, return empty lists and say so in the summary. Use only the data below.
 Orders serve THIS MONTH'S PLAN: each order names the target it works for, follows the strong lessons, and never repeats work the lessons say did not work. In the summary's Website line, say in a few words how the month's targets stand.
 
 WHAT THE AGENTS FOUND TODAY: ${JSON.stringify((rep.items || []).slice(0, 80))}
@@ -310,7 +312,7 @@ WEBSITE, last 28 days: ${JSON.stringify({ totals: seo.summary?.totals, close_to_
 ALREADY WAITING FOR HIS YES: ${JSON.stringify(inbox.filter((x: any) => x.status === "waiting").map((x: any) => x.source + ": " + x.title).slice(0, 20))}
 THIS MONTH'S PLAN AND PROGRESS: ${planText(ls)}
 LESSONS FROM OUR OWN RESULTS: ${lessonsText(ls)}
-TRENDS THIS WEEK: ${trendsText(ls)}`, 3500, used));
+TRENDS THIS WEEK: ${trendsText(ls)}`, 5000, used));
   const summary = clean(out.summary, 1600);
   if (summary.split("\n").length >= 4) await db.from("agent_reports").update({ summary }).eq("id", rep.id);
   s.decided_report = rep.id; s.decided_at = new Date().toISOString(); s.model = used.model;
@@ -361,7 +363,7 @@ TRENDS THIS WEEK: ${trendsText(ls)}
 SEARCHES CLOSE TO PAGE 1: ${JSON.stringify((seo.summary?.striking || []).slice(0, 10))}
 TOP SEARCHES: ${JSON.stringify((seo.summary?.top || []).slice(0, 8))}
 PAGES ALREADY WRITTEN: ${JSON.stringify((posts || []).map((p: any) => p.title))}
-IDEAS ALREADY PROPOSED: ${JSON.stringify((past || []).map((p: any) => p.title))}`, 4000, used));
+IDEAS ALREADY PROPOSED: ${JSON.stringify((past || []).map((p: any) => p.title))}`, 6000, used));
   const label: Record<string, string> = { post: "Blog post", district: "District page", video: "Short video", gbp: "Google Maps post" };
   const n = await propose("ideas", "website", (out.ideas || []).slice(0, 3).map((x: any) => ({ title: `${label[x.type] || "Idea"}: ${clean(x.title, 130)}`, body: `Aims at: ${clean(x.keyword, 120)}\n\n${clean(x.plan, 1200)}${x.follows ? `\n\nSeekh / target: ${clean(x.follows, 240)}` : ""}`, data: { type: ["post", "district", "video", "gbp"].includes(x.type) ? x.type : "post", lang: x.lang === "ar" ? "ar" : "en", keyword: clean(x.keyword, 100), idea: clean(x.title, 130), follows: clean(x.follows, 240) || undefined } })));
   return `ideas: ${n}`;
